@@ -467,6 +467,26 @@
      a separate control, mirroring the existing reshoot pattern (banner + button takeover). */
   body.grabbingBg #btnCapture { background:#1a7a1a; border-color:#3fc23f; box-shadow:0 0 10px rgba(63,194,63,.4); }
   body.grabbingBg #btnCapture:hover { background:#22a022; }
+  /* (v369) Interval timer: ⏱ beside CAPTURE (live view only); ⏹ + countdown while running */
+  #btnIntervalTimer { font-family:var(--font-mono); font-size:15px; font-weight:700; padding:7px 10px;
+    border-radius:5px; flex-shrink:0; min-width:44px; white-space:nowrap; }
+  #btnIntervalTimer.running { background:#7a1a1a; border-color:#ff6666; color:#fff; }
+  body:not(.noFrame) #btnIntervalTimer:not(.running), body.grabbingBg #btnIntervalTimer:not(.running) { display:none; }
+  #itlPill { position:absolute; left:8px; bottom:8px; z-index:60; display:none; pointer-events:none;
+    background:rgba(0,0,0,.7); color:#fff; font:600 12px/1.3 var(--font-mono); padding:5px 9px; border-radius:12px;
+    border:1px solid rgba(255,255,255,.25); max-width:calc(100% - 16px); }
+  #itlPill .warn { color:#ffcf6b; font-weight:400; display:block; }
+  #itlBig { position:absolute; inset:0; z-index:59; display:none; align-items:center; justify-content:center;
+    pointer-events:none; font:700 min(30vh,160px)/1 var(--font-mono); color:rgba(255,255,255,.85);
+    text-shadow:0 0 18px rgba(0,0,0,.8), 0 0 4px rgba(0,0,0,.9); }
+  #itlBig.show { display:flex; }
+  .itl-row { display:flex; align-items:center; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .itl-row label { font-size:11px; color:var(--text); white-space:nowrap; }
+  .itl-num { width:64px; font-size:15px; font-weight:700; padding:4px 6px; text-align:center;
+    background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:4px; }
+  .itl-step { font-size:14px; padding:2px 9px; min-width:30px; }
+  .itl-presets button { font-size:11px; padding:3px 7px; }
+  .itl-presets button.on { outline:2px solid var(--accent2); outline-offset:-1px; }
 
   /* Draw panel rows */
   .draw-panel-row { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
@@ -1192,12 +1212,14 @@
       grid-template-columns: repeat(5, 1fr);
       grid-template-rows: auto auto;
       grid-template-areas:
-        "capture capture capture capture capture"
+        "capture capture capture capture timer"
         "first   prev    play    next    last";
       justify-items:center; align-items:center;
       gap:6px;
     }
     #btnCapture   { grid-area:capture; width:100%; }
+    #btnIntervalTimer { grid-area:timer; width:100%; } /* (v369) */
+    body:not(.noFrame) #btnCapture { grid-column:1 / -1; } /* (v369) full row again when ⏱ is hidden */
     #btnFirst     { grid-area:first; }
     #btnPrevFrame { grid-area:prev; }
     #btnPlay      { grid-area:play; }
@@ -1299,6 +1321,11 @@
     .cam-toolbar #btnCapture::before { content:'⬤'; font-size:24px; }
     .cam-toolbar #btnPrevFrame { top:calc(50% - 83px); width:44px; height:44px; font-size:22px; }
     .cam-toolbar #btnNextFrame { top:calc(50% + 39px); width:44px; height:44px; font-size:22px; }
+    /* (v369) ⏱ floats in the same column, just below Next (left of it sit the camera rails) */
+    .cam-toolbar #btnIntervalTimer { position:fixed; top:calc(50% + 91px); width:auto; min-width:44px; height:38px; padding:0 6px; margin:0;
+      right:calc(var(--landscape-toolbar-w) + 48px + env(safe-area-inset-right,0px) + 10px + 7px);
+      border-radius:21px; background:rgba(0,0,0,.55); border:2px solid rgba(255,255,255,.35); color:#fff; z-index:40; font-size:13px; }
+    .cam-toolbar #btnIntervalTimer.running { background:rgba(122,26,26,.85); border-color:#ff6666; }
 
     /* (v249) Tab bar moves to a fixed vertical column on the right rather than just
        shrinking in place — reclaims its ENTIRE height for the camera instead of only
@@ -2036,6 +2063,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <button id="btnReshootCancel" style="font-size:11px;padding:3px 8px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.4);border-radius:4px;color:#fff;cursor:pointer;">Cancel</button>
       </div>
       <video id="video" autoplay playsinline muted></video>
+      <!-- (v369) Interval timer: status pill + big last-seconds countdown over the live view -->
+      <div id="itlPill" aria-live="polite"></div>
+      <div id="itlBig" aria-hidden="true"></div>
       <!-- (v326) Denoise live preview — stands in for #video, showing the same
            multi-frame-averaged result Denoise will actually capture, while
            #chkDenoisePreview is checked. Sits right above the video (so it visually
@@ -2203,6 +2233,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     <div class="cam-toolbar">
       <!-- Capture + Playback row -->
       <button id="btnCapture" title="Capture frame (Space)">⬤ CAPTURE</button>
+      <button id="btnIntervalTimer" type="button" title="Interval timer — take a photo automatically every few seconds/minutes (set it up in 📸 Capture Trigger)">⏱</button>
       <button id="btnFirst" title="First frame (Home)">⏮</button>
       <button id="btnPrevFrame" title="Previous frame">‹</button>
       <button id="btnPlay" title="Play/Pause (Space)">▶</button>
@@ -2464,6 +2495,38 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             <button id="btnClickerRefreshMics" title="Refresh microphone list" style="font-size:11px;padding:3px 6px;">⟳</button>
           </div>
           <div id="clickerStatus" style="font-size:10px;color:var(--muted2);"></div>
+        </div>
+        <!-- (v369) Interval timer — hands-free animating and science time-lapse.
+             Started/stopped with the ⏱ button beside CAPTURE. -->
+        <div id="intervalTimerBox" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">⏱ Interval timer</div>
+          <div class="itl-row">
+            <label for="itlValue">Every</label>
+            <button type="button" class="itl-step" id="itlMinus" title="Less">−</button>
+            <input type="number" id="itlValue" class="itl-num" min="1" max="999" step="1" value="5" inputmode="numeric">
+            <button type="button" class="itl-step" id="itlPlus" title="More">+</button>
+            <select id="itlUnit" style="font-size:11px;padding:4px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;">
+              <option value="s">seconds</option><option value="m">minutes</option>
+            </select>
+          </div>
+          <div class="itl-row itl-presets" id="itlPresets">
+            <button type="button" data-v="3" data-u="s">3s</button>
+            <button type="button" data-v="5" data-u="s">5s</button>
+            <button type="button" data-v="10" data-u="s">10s</button>
+            <button type="button" data-v="30" data-u="s">30s</button>
+            <button type="button" data-v="1" data-u="m">1m</button>
+            <button type="button" data-v="5" data-u="m">5m</button>
+            <button type="button" data-v="15" data-u="m">15m</button>
+          </div>
+          <div class="itl-row">
+            <label for="itlStopAfter">Stop after</label>
+            <input type="number" id="itlStopAfter" class="itl-num" min="0" max="9999" step="1" placeholder="∞" inputmode="numeric">
+            <label for="itlStopAfter" style="color:var(--muted2);">photos (blank = until I stop it)</label>
+          </div>
+          <div class="itl-row">
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="itlBeeps" checked> Countdown beeps</label>
+          </div>
+          <div style="font-size:10px;color:var(--muted2);opacity:.8;margin-top:4px;">Press ⏱ beside CAPTURE to start. ⏹ or Esc stops it. Taking a photo yourself restarts the countdown.</div>
         </div>
         <div style="font-size:10px;color:var(--muted2);opacity:.7;margin-top:4px;">Only fires from live view. Other keys: ←→ navigate · Home/End skip · Del delete · Ctrl+D duplicate · Ctrl+Z undo</div>
       </div>
@@ -8987,6 +9050,7 @@ async function capture(){
   if(_reshooting){ await performReshootCapture(); return; }
   if(_grabbingBg){ _captureBackgroundShot(); return; }
   if(!video.videoWidth)return;
+  _itlNoteCapture(); // (v369) interval timer: count it; a manual shot restarts the countdown
   playSnapSound();
   const [w,h]=_zoomOutSize(); // (v355) = the camera's size, unless zoom's hi-res feed is active
   capCanvas.width=w;capCanvas.height=h;
@@ -11751,6 +11815,151 @@ document.addEventListener('mousedown',e=>{
 }, true);
 document.addEventListener('mouseup',e=>{ if(_bfActive() && _isBFButton(e)) e.preventDefault(); }, true);
 document.addEventListener('auxclick',e=>{ if(_bfActive() && _isBFButton(e)) e.preventDefault(); }, true);
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INTERVAL TIMER (v369) — a photo every N seconds/minutes, for hands-free animating
+//  (move the model, step back, the shot is taken) and science time-lapse (plants, ice,
+//  shadows). Settings live in 📸 Capture Trigger; ⏱ beside CAPTURE starts it and becomes
+//  ⏹ + countdown while running. It only ever shoots from LIVE view: leaving live view,
+//  losing the camera, entering retake/grab-background, or loading a project stops it, so
+//  it can never keep taking photos behind a menu. Any other capture while it runs (key,
+//  clicker, button) counts toward "Stop after" and restarts the countdown. Beeps for the
+//  last 3 s (toggle). Keeps the screen awake where the browser allows (Wake Lock).
+// ══════════════════════════════════════════════════════════════════════════════
+var _itl={running:false, nextAt:0, taken:0, firing:false, tick:null, ac:null, wake:null, lastSec:null, hiddenWhileRunning:false, msgTimer:null};
+const ITL_STORE='fbf_intervalTimer';
+function _itlSettings(){
+  const v=Math.max(1, Math.min(999, Math.round(+document.getElementById('itlValue').value)||1));
+  const u=document.getElementById('itlUnit').value==='m'?'m':'s';
+  const sa=Math.max(0, Math.round(+document.getElementById('itlStopAfter').value)||0);
+  return {v, u, ms:v*(u==='m'?60000:1000), stopAfter:sa, beeps:document.getElementById('itlBeeps').checked};
+}
+function _itlSave(){ try{ const st=_itlSettings(); localStorage.setItem(ITL_STORE, JSON.stringify({v:st.v,u:st.u,stopAfter:st.stopAfter,beeps:st.beeps})); }catch(_){} }
+function _itlMarkPreset(){
+  const st=_itlSettings();
+  document.querySelectorAll('#itlPresets button').forEach(b=>b.classList.toggle('on', +b.dataset.v===st.v && b.dataset.u===st.u));
+}
+(function _itlInitUI(){
+  try{ const o=JSON.parse(localStorage.getItem(ITL_STORE)||'null'); if(o){
+    if(o.v) document.getElementById('itlValue').value=o.v;
+    if(o.u) document.getElementById('itlUnit').value=o.u;
+    document.getElementById('itlStopAfter').value=o.stopAfter?o.stopAfter:'';
+    document.getElementById('itlBeeps').checked=o.beeps!==false;
+  } }catch(_){}
+  const val=document.getElementById('itlValue');
+  const changed=()=>{ // tidy the typed number (whole, 1–999) and remember everything
+    val.value=_itlSettings().v; _itlMarkPreset(); _itlSave();
+    if(_itl.running) _itl.nextAt=Math.min(_itl.nextAt, Date.now()+_itlSettings().ms); // a shorter interval takes effect now
+  };
+  val.addEventListener('change', changed);
+  document.getElementById('itlUnit').addEventListener('change', changed);
+  document.getElementById('itlStopAfter').addEventListener('change', e=>{ const n=Math.max(0,Math.round(+e.target.value)||0); e.target.value=n?n:''; _itlSave(); });
+  document.getElementById('itlBeeps').addEventListener('change', _itlSave);
+  document.getElementById('itlMinus').addEventListener('click', ()=>{ val.value=Math.max(1,_itlSettings().v-1); changed(); });
+  document.getElementById('itlPlus').addEventListener('click', ()=>{ val.value=Math.min(999,_itlSettings().v+1); changed(); });
+  document.querySelectorAll('#itlPresets button').forEach(b=>b.addEventListener('click', ()=>{
+    val.value=b.dataset.v; document.getElementById('itlUnit').value=b.dataset.u; changed(); }));
+  // Typing a number then pressing Enter shouldn't fall through to the capture key.
+  for(const id of ['itlValue','itlStopAfter']) document.getElementById(id).addEventListener('keydown', e=>{ e.stopPropagation(); if(e.key==='Enter') e.target.blur(); });
+  _itlMarkPreset();
+  document.getElementById('btnIntervalTimer').addEventListener('click', ()=>{ if(_itl.running) _itlStop('Timer stopped'); else _itlStart(); });
+})();
+function _itlFmt(sec){ return sec>=60 ? Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0') : String(sec); }
+function _itlCanRun(){
+  if(state.playhead!==-1) return 'Timer stopped — left live view';
+  if(!video || !video.videoWidth) return 'Timer stopped — no camera picture';
+  if(typeof _reshooting!=='undefined' && _reshooting) return 'Timer stopped — retaking a frame';
+  if(typeof _grabbingBg!=='undefined' && _grabbingBg) return 'Timer stopped — grabbing a background';
+  return '';
+}
+function _itlPill(html, ms){
+  const p=document.getElementById('itlPill');
+  if(_itl.msgTimer){ clearTimeout(_itl.msgTimer); _itl.msgTimer=null; }
+  if(!html){ p.style.display='none'; p.innerHTML=''; return; }
+  p.innerHTML=html; p.style.display='block';
+  if(ms) _itl.msgTimer=setTimeout(()=>{ _itl.msgTimer=null; if(!_itl.running){ p.style.display='none'; } }, ms);
+}
+function _itlBeep(final){
+  try{
+    if(!_itl.ac) return;
+    const ac=_itl.ac, t=ac.currentTime, o=ac.createOscillator(), g=ac.createGain();
+    o.frequency.value=final?1320:880; o.type='sine';
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.25,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+0.12);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t+0.14);
+  }catch(_){}
+}
+async function _itlWakeLock(){
+  try{ if(navigator.wakeLock && _itl.running && !_itl.wake){ _itl.wake=await navigator.wakeLock.request('screen'); _itl.wake.addEventListener('release',()=>{ _itl.wake=null; }); } }catch(_){ _itl.wake=null; }
+}
+function _itlStart(){
+  const why=_itlCanRun(); if(why){ _itlPill(why.replace('Timer stopped','Can\'t start the timer'), 3000); return; }
+  const st=_itlSettings();
+  _itl.running=true; _itl.taken=0; _itl.firing=false; _itl.lastSec=null; _itl.hiddenWhileRunning=false;
+  _itl.nextAt=Date.now()+st.ms; // a full interval first — time to step back
+  try{ _itl.ac=new (window.AudioContext||window.webkitAudioContext)(); }catch(_){ _itl.ac=null; } // made inside the click, so it's allowed to sound
+  document.getElementById('btnIntervalTimer').classList.add('running');
+  _itlWakeLock();
+  _itl.tick=setInterval(_itlTick, 100);
+  _itlTick();
+}
+function _itlStop(msg){
+  if(!_itl.running) return;
+  _itl.running=false;
+  clearInterval(_itl.tick); _itl.tick=null;
+  try{ _itl.wake && _itl.wake.release(); }catch(_){} _itl.wake=null;
+  try{ _itl.ac && _itl.ac.close(); }catch(_){} _itl.ac=null;
+  const b=document.getElementById('btnIntervalTimer'); b.classList.remove('running'); b.textContent='⏱';
+  b.title='Interval timer — take a photo automatically every few seconds/minutes (set it up in 📸 Capture Trigger)';
+  document.getElementById('itlBig').classList.remove('show');
+  _itlPill(msg ? msg+(_itl.taken?` · ${_itl.taken} photo${_itl.taken===1?'':'s'} taken`:'') : '', 4000);
+}
+function _itlNoteCapture(){
+  if(!_itl.running) return;
+  _itl.taken++;
+  if(!_itl.firing) _itl.nextAt=Date.now()+_itlSettings().ms; // manual shot → restart the countdown
+  const sa=_itlSettings().stopAfter;
+  if(sa && _itl.taken>=sa){ const n=_itl.taken; setTimeout(()=>_itlStop(`⏱ Done — ${n} of ${sa}`),0); }
+}
+async function _itlTick(){
+  if(!_itl.running) return;
+  const why=_itlCanRun(); if(why){ _itlStop(why); return; }
+  const st=_itlSettings();
+  const now=Date.now();
+  let rem=_itl.nextAt-now;
+  if(rem<=0 && !_itl.firing){
+    _itl.firing=true;
+    try{ await capture(); } finally { _itl.firing=false; }
+    if(!_itl.running) return;
+    _itl.nextAt=Date.now()+st.ms; rem=st.ms; _itl.lastSec=null;
+  }
+  const sec=Math.max(1, Math.ceil(rem/1000));
+  const b=document.getElementById('btnIntervalTimer');
+  b.textContent='⏹ '+_itlFmt(sec);
+  b.title='Stop the interval timer (Esc)';
+  const big=document.getElementById('itlBig');
+  const showBig = sec<=3 && rem>0;
+  big.classList.toggle('show', showBig); if(showBig) big.textContent=sec;
+  if(sec!==_itl.lastSec){
+    if(st.beeps && sec<=3 && _itl.lastSec!==null) _itlBeep(false); // not on the very first tick
+    _itl.lastSec=sec;
+  }
+  // status pill: progress + any warning that matters for long time-lapses
+  let warn='';
+  if(_itl.hiddenWhileRunning) warn='Frame by Frame was in the background — photos may have been late.';
+  else if(st.ms>=60000 && !('wakeLock' in navigator)) warn='Keep the screen on (set Auto-Lock / sleep to Never) and this window open.';
+  else if(st.ms>=60000) warn='Keep this window open and on screen.';
+  const prog = st.stopAfter ? `${_itl.taken} / ${st.stopAfter}` : `${_itl.taken} taken`;
+  const html=`⏱ ${prog} · next in ${_itlFmt(sec)}${warn?`<span class="warn">${warn}</span>`:''}`;
+  const p=document.getElementById('itlPill'); if(p.innerHTML!==html){ p.innerHTML=html; } p.style.display='block';
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(!_itl.running) return;
+  if(document.hidden) _itl.hiddenWhileRunning=true; // browsers slow timers in the background
+  else _itlWakeLock(); // the screen lock is dropped while hidden — take it back
+});
+document.addEventListener('keydown', e=>{
+  if(_itl.running && e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); _itlStop('Timer stopped'); }
+}, true);
 
 // ── Capture flash (v135) ──
 // Brief brightness pop on the LIVE preview so a shot is visually confirmed (alongside the
@@ -19074,6 +19283,7 @@ async function _lcmMergeAudio(zip, p, prev, finalFps){
 // Single load path for the file picker AND the Open-Tutorial dropdown. `filename` is needed for
 // the tutorial-modal gate (a fetched blob has no name of its own). v139.
 async function loadProjectFromBlob(blob, filename){
+  _itlStop('Timer stopped — loading a project'); // (v369)
   // Confirm before replacing existing work — any load, tutorial or not (v139).
   // (v356) Replaces the old "anything not saved will be lost" confirm: ADD the loaded project
   // to the end of this one (so several tutorials / mini-projects can become one video), or
@@ -22160,7 +22370,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v368';
+const APP_VERSION='v369';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
