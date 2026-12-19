@@ -928,8 +928,11 @@
   /* (v375) Ruler guide: a line with evenly-spaced marks. The box itself has no border (the
      SVG line IS the visual); only the selected ring (added inline) distinguishes it. */
   .ref-layer-item.ref-ruler { border:none !important; box-shadow:none !important; }
-  .ref-layer-item.ref-ruler .ref-img-wrap { height:30px; }
-  .ref-layer-item.ref-ruler svg { display:block; width:100%; height:30px; overflow:visible; }
+  /* (v376) Two draggable end knobs. Positioned at the endpoints (left/top %), centred on them. */
+  .ref-layer-item.ref-ruler .ruler-knob { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px;
+    border-radius:50%; background:rgba(20,20,20,.9); border:2px solid #fff; cursor:grab; pointer-events:auto;
+    touch-action:none; box-shadow:0 1px 3px rgba(0,0,0,.6); z-index:2; }
+  .ref-layer-item.ref-ruler .ruler-knob:active { cursor:grabbing; }
   .ref-layer-item .ref-img-wrap { display:block; width:100%; }
   .ref-layer-item img { display:block; width:100%; height:auto; pointer-events:none;
     -webkit-user-drag:none; user-select:none; }
@@ -11560,20 +11563,18 @@ function _wireWBRail(chk, slider, min, max, camTrack, caps){
   apply(hidden);
   btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); try{ localStorage.setItem('fbf_camRailsHidden', hidden?'1':'0'); }catch(_){} if(typeof fitViewLayer==='function') fitViewLayer(); });
 
-  // (v373) One-time teaching animation: the first time a camera is running on this device, briefly
-  // reveal the rails, then visibly fold them INTO the 📷 button (which pulses), so the user learns
-  // that's how to bring them back. Remembered per device (fbf_camRailsIntroDone) so it never
-  // replays. Exposed as window._fbfCamRailsIntro(true) to replay on demand from the console.
-  let introDone=false; try{ introDone = localStorage.getItem('fbf_camRailsIntroDone')==='1'; }catch(_){}
-  if(stored!==null) introDone=true;   // a returning user with a saved choice has already met the controls
+  // (v376) Teaching animation on EVERY load: briefly reveal the rails, then visibly fold them
+  // INTO the 📷 button (which pulses), so each session reminds the user where the controls live.
+  // (Was one-time in v373–v375; the user asked for it to always play.) Exposed as
+  // window._fbfCamRailsIntro() to replay on demand from the console.
+  let introPlayed=false;   // guard against double-firing within THIS load only
   // The side panels auto-collapse at 1400ms on load (see setPanelCollapsed timers). Fold the
   // rails ~1s AFTER those finish, so load doesn't hide everything at once. (v374)
   const PANELS_DONE_MS = 1400 + 450;   // panel collapse timer + its slide transition
   const GAP_AFTER_PANELS_MS = 1000;
   const MIN_HOLD_MS = 800;             // always hold the reveal at least this long (covers late camera start / replay)
-  function playIntro(force){
-    if(introDone && !force) return;
-    introDone=true; try{ localStorage.setItem('fbf_camRailsIntroDone','1'); }catch(_){}
+  function playIntro(){
+    introPlayed=true;
     row.classList.remove('rails-collapsing','rails-hidden');   // reveal
     btn.classList.remove('off'); btn.setAttribute('aria-pressed','true');
     if(typeof fitViewLayer==='function') fitViewLayer();
@@ -11590,13 +11591,13 @@ function _wireWBRail(chk, slider, min, max, camTrack, caps){
     }, Math.max(0, foldAt - performance.now()));
   }
   window._fbfCamRailsIntro = playIntro;
-  // Fire once the camera is actually running and the button is on screen.
+  // Fire once per load, as soon as the camera is running and the button is on screen.
   const waitForCam=setInterval(()=>{
-    if(introDone){ clearInterval(waitForCam); return; }
+    if(introPlayed){ clearInterval(waitForCam); return; }
     const camOn=!!(typeof stream!=='undefined' && stream);
     if(camOn && getComputedStyle(btn).display!=='none'){
       clearInterval(waitForCam);
-      setTimeout(()=>playIntro(false), 500);   // small delay so the rails have populated
+      setTimeout(()=>{ if(!introPlayed) playIntro(); }, 500);   // small delay so the rails have populated
     }
   }, 400);
 })();
@@ -13605,12 +13606,13 @@ async function addReferenceLayer(file){
   scheduleAutosave();
 }
 
-// ── Ruler guide (v375) ──
+// ── Ruler guide (v375, two-endpoint model v376) ──
 // A reference-layer KIND that draws a straight line with evenly-spaced marks instead of an
-// image. It reuses the whole reference-layer machinery — position (x,y), length (w), angle
-// (rot), opacity, show/hide, selection, undo, save — so it's a display-only posing guide that
-// never bakes into a frame or exports. `gradations` = how many marks sit along the line
-// (including both ends). No frames, so the frame-nav bar never appears for it.
+// image — a display-only posing guide that never bakes into a frame or exports. It's defined
+// by two endpoints (ax,ay)-(bx,by) in % of the stage: drag either end to set its position,
+// angle AND length at once (no separate rotate/resize knobs); drag the line body to move the
+// whole thing. `gradations` = how many marks sit along it (including both ends). Its controls
+// (name, marks, hide, delete) live in the right-hand Reference Layers panel, not on the canvas.
 function addRulerLayer(){
   if(state.referenceLayers.length >= REF_MAX_LAYERS){
     alert(`You can have up to ${REF_MAX_LAYERS} reference layers at once — delete one first.`);
@@ -13618,11 +13620,13 @@ function addRulerLayer(){
   }
   const color = REF_COLORS[state.referenceLayers.length % REF_COLORS.length];
   const nRulers = state.referenceLayers.filter(l=>l.kind==='ruler').length;
+  // Stagger new rulers a little so stacked ones don't hide each other exactly.
+  const off = (nRulers*6)%30;
   const layer = {
     id:_newRefId(), kind:'ruler', name:`Ruler ${nRulers+1}`, color,
     frames:[], frameIdx:0,                 // no image frames
-    x:15, y:48, w:70, h:null, rot:0, flipX:false, flipY:false, opacity:85, visible:true,
-    gradations:5,
+    ax:14, ay:40+off, bx:86, by:40+off,    // endpoints in % of the stage
+    opacity:90, visible:true, gradations:5,
   };
   recordUndo('reflayers');
   state.referenceLayers.push(layer);
@@ -13632,21 +13636,89 @@ function addRulerLayer(){
   logSessionEvent('reflayer', 'Added 1 ruler guide', 'Added {n} ruler guides');
   scheduleAutosave();
 }
-// Build the ruler's SVG: a baseline plus `gradations` evenly-spaced ticks (ends taller).
-// viewBox is a fixed 1000×30 with preserveAspectRatio="none" so ticks spread with the ruler's
-// length while height stays constant; non-scaling-stroke keeps the strokes crisp at any length.
-function _rulerSVG(layer, isSelected){
-  const g = Math.max(2, Math.min(60, parseInt(layer.gradations)||5));
+// Endpoints in % of the stage. New rulers store ax/ay/bx/by directly; this also derives them
+// for any older ruler saved under the earlier box model (x,y,w,rot), so old projects still load.
+function _rulerEndpoints(layer){
+  if(layer.ax!=null && layer.bx!=null) return {ax:layer.ax, ay:layer.ay, bx:layer.bx, by:layer.by};
+  const x=layer.x??15, y=layer.y??48, w=layer.w??70, r=(layer.rot||0)*Math.PI/180;
+  const cx=x+w/2, cy=y, half=w/2;
+  return {ax:cx-half*Math.cos(r), ay:cy-half*Math.sin(r), bx:cx+half*Math.cos(r), by:cy+half*Math.sin(r)};
+}
+// Render ONE ruler as a full-stage overlay: a line A→B with `gradations` evenly-spaced ticks,
+// two draggable end knobs, and a transparent thick hit-line for moving the whole ruler. Ticks
+// are computed perpendicular in pixel space (using the stage's current size) then expressed in
+// the 0–100 viewBox, so they stay truly perpendicular whatever the preview's aspect ratio.
+function _renderRulerLayer(stage, layer, isSelected){
   const col = layer.color || '#fff';
   const sw = isSelected ? 3 : 2;
-  let ticks = `<line x1="0" y1="15" x2="1000" y2="15" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+  const {ax,ay,bx,by} = _rulerEndpoints(layer);
+  const sr = stage.getBoundingClientRect();
+  const W = sr.width||1, H = sr.height||1;
+  const Apx={x:ax/100*W,y:ay/100*H}, Bpx={x:bx/100*W,y:by/100*H};
+  const dx=Bpx.x-Apx.x, dy=Bpx.y-Apx.y, len=Math.hypot(dx,dy)||1;
+  const perp={x:-dy/len, y:dx/len};
+  const g=Math.max(2,Math.min(60,parseInt(layer.gradations)||5));
+  let marks='';
   for(let i=0;i<g;i++){
-    const x = (i/(g-1))*1000;
-    const end = (i===0||i===g-1);
-    const y1 = end?2:7, y2 = end?28:23;
-    ticks += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    const t=_rulerTickFraction(layer, i, g);        // 0..1 along the line (supports easing for curves later)
+    const P={x:Apx.x+dx*t, y:Apx.y+dy*t};
+    const end=(i===0||i===g-1), half=end?12:8;
+    const t1={x:(P.x+perp.x*half)/W*100, y:(P.y+perp.y*half)/H*100};
+    const t2={x:(P.x-perp.x*half)/W*100, y:(P.y-perp.y*half)/H*100};
+    marks+=`<line x1="${t1.x}" y1="${t1.y}" x2="${t2.x}" y2="${t2.y}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
   }
-  return `<svg viewBox="0 0 1000 30" preserveAspectRatio="none">${ticks}</svg>`;
+  const el=document.createElement('div');
+  el.className='ref-layer-item ref-ruler';
+  el.dataset.id=layer.id;
+  el.style.cssText=`left:0;top:0;width:100%;height:100%;opacity:${(layer.opacity!=null?layer.opacity:90)/100};pointer-events:none;`;
+  el.innerHTML =
+    // visual line + ticks (not interactive)
+    `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;">`
+    + `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>${marks}</svg>`
+    // transparent thick hit-line to grab the body (move the whole ruler)
+    + `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;">`
+    + `<line class="ruler-hit" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="rgba(0,0,0,0)" stroke-width="16" vector-effect="non-scaling-stroke" style="pointer-events:stroke;cursor:move;"/></svg>`
+    // name tag near end A
+    + `<div class="ruler-tag" style="position:absolute;left:${ax}%;top:${ay}%;transform:translate(-50%,-150%);background:${col}cc;color:#000;font-weight:600;font-size:10px;padding:1px 6px;border-radius:3px;white-space:nowrap;pointer-events:none;">${(layer.name||'Ruler').replace(/[<>&]/g,'')}</div>`
+    // end knobs (draggable)
+    + `<div class="ruler-knob ruler-knob-a" style="position:absolute;left:${ax}%;top:${ay}%;"></div>`
+    + `<div class="ruler-knob ruler-knob-b" style="position:absolute;left:${bx}%;top:${by}%;"></div>`;
+  // knob styling (shared) applied via CSS class .ruler-knob; colour per layer:
+  el.querySelectorAll('.ruler-knob').forEach(k=>{ k.style.borderColor=col; });
+  stage.appendChild(el);
+  _wireRulerDrag(el, layer);
+}
+// Fraction along the ruler for mark i of g (0..1). Even spacing for rulers; curves override
+// this with an easing distribution. Kept as a hook so both share the same tick renderer.
+function _rulerTickFraction(layer, i, g){ return g<=1?0:i/(g-1); }
+
+// Drag wiring for a ruler: each end knob moves that endpoint; the hit-line moves both.
+function _wireRulerDrag(el, layer){
+  const stage=document.getElementById('refLayerStage');
+  const knobA=el.querySelector('.ruler-knob-a'), knobB=el.querySelector('.ruler-knob-b'), hit=el.querySelector('.ruler-hit');
+  let mode=null, startX=0, startY=0, s=null, sr=null;
+  const clamp=v=>Math.max(-10,Math.min(110,v));
+  function begin(m,e){
+    _refSelect(layer.id);
+    mode=m; startX=e.clientX; startY=e.clientY; sr=stage.getBoundingClientRect();
+    const {ax,ay,bx,by}=_rulerEndpoints(layer); s={ax,ay,bx,by};
+    beginUndo('reflayer-xform', layer.id);
+    e.preventDefault(); e.stopPropagation();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, {once:true});
+  }
+  function onMove(e){
+    if(!mode) return;
+    const dpx=(e.clientX-startX)/sr.width*100, dpy=(e.clientY-startY)/sr.height*100;
+    if(mode==='a'){ layer.ax=clamp(s.ax+dpx); layer.ay=clamp(s.ay+dpy); }
+    else if(mode==='b'){ layer.bx=clamp(s.bx+dpx); layer.by=clamp(s.by+dpy); }
+    else { layer.ax=clamp(s.ax+dpx); layer.ay=clamp(s.ay+dpy); layer.bx=clamp(s.bx+dpx); layer.by=clamp(s.by+dpy); }
+    renderRefLayerStage();
+  }
+  function onUp(){ window.removeEventListener('pointermove', onMove); mode=null; finalizeUndo(); scheduleAutosave(); }
+  if(knobA) knobA.addEventListener('pointerdown', e=>begin('a',e));
+  if(knobB) knobB.addEventListener('pointerdown', e=>begin('b',e));
+  if(hit)   hit.addEventListener('pointerdown', e=>begin('move',e));
 }
 
 // Guess a media type from a URL's extension, for the rare case a server doesn't send a
@@ -13702,6 +13774,9 @@ function renderRefLayerStage(){
   const drawOrder=[...state.referenceLayers].sort((a,b)=>(a.id===_refSelectedId?1:0)-(b.id===_refSelectedId?1:0));
   for(const layer of drawOrder){
     if(!layer.visible) continue;
+    // (v376) Ruler: a two-endpoint guide. Rendered full-stage with its own knobs, so it's
+    // handled entirely here and skips the image box / generic handles below.
+    if(layer.kind==='ruler'){ _renderRulerLayer(stage, layer, layer.id===_refSelectedId); continue; }
     const el=document.createElement('div');
     el.className='ref-layer-item';
     el.dataset.id=layer.id;
@@ -13721,33 +13796,21 @@ function renderRefLayerStage(){
     // CSS transform applies to all descendants. The outer box now stays a stable,
     // always-upright bounding box that just resizes; only the image content inside it
     // flips or rotates.
-    const isRuler = layer.kind==='ruler';
-    if(isRuler) el.classList.add('ref-ruler');
-
     const imgWrap=document.createElement('div');
     imgWrap.className='ref-img-wrap';
     imgWrap.style.transform = `rotate(${layer.rot||0}deg) scaleX(${layer.flipX?-1:1}) scaleY(${layer.flipY?-1:1})`;
 
-    if(isRuler){
-      imgWrap.innerHTML = _rulerSVG(layer, isSelected);   // line + evenly-spaced marks, no image
-    } else {
-      const img=document.createElement('img');
-      img.src=layer.frames[layer.frameIdx];
-      img.draggable=false;
-      imgWrap.appendChild(img);
-    }
+    const img=document.createElement('img');
+    img.src=layer.frames[layer.frameIdx];
+    img.draggable=false;
+    imgWrap.appendChild(img);
     el.appendChild(imgWrap);
 
     // Name shown directly under the image — quick identification without needing to check
     // the panel, especially with several overlapping layers loaded at once.
-    // (v375) Rulers get a small corner tag instead of the full-width caption bar (which looked
-    // like a solid block behind a thin line); images keep the centered caption.
     const nameLabel=document.createElement('div'); nameLabel.className='ref-name-label';
     nameLabel.textContent=layer.name;
     nameLabel.style.background=color+'cc';
-    if(isRuler){
-      nameLabel.style.cssText='position:absolute;top:-16px;left:0;display:inline-block;width:auto;padding:1px 6px;border-radius:3px;font-size:10px;white-space:nowrap;background:'+color+'cc;color:#000;font-weight:600;';
-    }
     el.appendChild(nameLabel);
 
     // Three independent, separately-positioned pieces (see CSS): management (flip/hide/
@@ -13759,19 +13822,10 @@ function renderRefLayerStage(){
       b.addEventListener('click',ev=>{ ev.stopPropagation(); fn(); }); return b; };
 
     const mgmtBar=document.createElement('div'); mgmtBar.className='ref-mgmt-bar';
-    if(isRuler){
-      // Ruler marks: − / count / + (flip is meaningless on a symmetric line, so it's dropped).
-      const setGrad=(d)=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,(parseInt(layer.gradations)||5)+d)); renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); };
-      mgmtBar.appendChild(mk('−','Fewer marks',()=>setGrad(-1)));
-      const gc=document.createElement('span'); gc.className='ref-count'; gc.textContent=`${layer.gradations||5} marks`; gc.style.padding='0 4px';
-      mgmtBar.appendChild(gc);
-      mgmtBar.appendChild(mk('＋','More marks',()=>setGrad(1)));
-    } else {
-      mgmtBar.appendChild(mk('⇄','Flip horizontally',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipX=!layer.flipX; renderRefLayerStage(); scheduleAutosave(); }));
-      mgmtBar.appendChild(mk('↕','Flip vertically',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipY=!layer.flipY; renderRefLayerStage(); scheduleAutosave(); }));
-    }
+    mgmtBar.appendChild(mk('⇄','Flip horizontally',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipX=!layer.flipX; renderRefLayerStage(); scheduleAutosave(); }));
+    mgmtBar.appendChild(mk('↕','Flip vertically',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipY=!layer.flipY; renderRefLayerStage(); scheduleAutosave(); }));
     mgmtBar.appendChild(mk('👁','Hide this reference layer',()=>{ recordUndo('reflayer-xform',layer.id); layer.visible=false; renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); }));
-    mgmtBar.appendChild(mk('🗑',isRuler?'Delete this ruler':'Delete this reference layer',()=>{
+    mgmtBar.appendChild(mk('🗑','Delete this reference layer',()=>{
       recordUndo('reflayers');
       state.referenceLayers = state.referenceLayers.filter(l=>l.id!==layer.id);
       renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave();
@@ -17541,7 +17595,8 @@ function _captureCurrent(kind, arg){
     if(!layer) return null;
     return {kind:'reflayer-xform', id:arg, assetId:arg,
       x:layer.x, y:layer.y, w:layer.w, h:layer.h, rot:layer.rot,
-      flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible, gradations:layer.gradations};
+      flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible, gradations:layer.gradations,
+      ax:layer.ax, ay:layer.ay, bx:layer.bx, by:layer.by};
   }
   if(kind==='audio'){
     // (v202) Unlike 'frames'/'reflayers', a genuine full clone here is cheap: clips and
@@ -17600,7 +17655,7 @@ function _entriesDiffer(a,b){
   if(a.kind==='overlays') return JSON.stringify(a.overlays)!==JSON.stringify(b.overlays);
   if(a.kind==='asset')    return a.url!==b.url;
   if(a.kind==='ovmask')   return a.mask!==b.mask;
-  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations;
+  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations||a.ax!==b.ax||a.ay!==b.ay||a.bx!==b.bx||a.by!==b.by;
   if(a.kind==='audio') return JSON.stringify(a.tracks)!==JSON.stringify(b.tracks) || JSON.stringify(a.clips)!==JSON.stringify(b.clips) || JSON.stringify(a.markers)!==JSON.stringify(b.markers);
   return true; // mask is only recorded at real edits, so always treat as a change
 }
@@ -17705,6 +17760,7 @@ function _restoreEntry(entry){
       layer.x=entry.x; layer.y=entry.y; layer.w=entry.w; layer.h=entry.h; layer.rot=entry.rot;
       layer.flipX=entry.flipX; layer.flipY=entry.flipY; layer.opacity=entry.opacity; layer.visible=entry.visible;
       if(entry.gradations!=null) layer.gradations=entry.gradations;
+      if(entry.ax!=null){ layer.ax=entry.ax; layer.ay=entry.ay; layer.bx=entry.bx; layer.by=entry.by; }
     }
     renderRefLayerStage(); renderRefLayerPanel();
     scheduleAutosave();
@@ -19334,6 +19390,7 @@ async function doSaveProject(tutorialMeta){
       x:l.x, y:l.y, w:l.w, h:l.h, rot:l.rot, flipX:l.flipX, flipY:l.flipY,
       opacity:l.opacity, visible:l.visible, color:l.color,
       kind:l.kind||'image', gradations:l.gradations,   // (v375) ruler guides
+      ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,              // (v376) ruler endpoints
     })),
     audioTracks: state.audioTracks.map(t=>({id:t.id, muted:t.muted, clips:t.clips.map(cid=>({...audioClips[cid]}))})),
     audioMarkers: state.audioMarkers.map(m=>({id:m.id, time:m.time})), // (v299)
@@ -19777,6 +19834,7 @@ async function loadProjectFromBlob(blob, filename){
         flipX:!!l.flipX, flipY:!!l.flipY, opacity:l.opacity??60, visible:l.visible!==false,
         color:l.color||REF_COLORS[i%REF_COLORS.length],
         kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
+        ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
       });
     }
     for(const l of state.referenceLayers){
@@ -20464,6 +20522,7 @@ async function _restoreSnapshot(snap){
     flipX:!!l.flipX, flipY:!!l.flipY, opacity:l.opacity??60, visible:l.visible!==false,
     color:l.color||REF_COLORS[i%REF_COLORS.length],
     kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
+    ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
   }));
   for(const l of state.referenceLayers){
     const n=parseInt(String(l.id).replace('ref',''));
@@ -22673,7 +22732,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v375';
+const APP_VERSION='v376';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
