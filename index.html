@@ -173,6 +173,11 @@
   /* 🎚 show/hide toggle, floating at the video's top-right */
   #btnCamRails { display:none; position:absolute; top:6px; right:6px; z-index:30; width:34px; height:34px; padding:0; border-radius:8px;
     background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.35); color:#fff; font-size:17px; line-height:1; cursor:pointer; }
+  /* (v374) The button shows a camera-with-sliders icon (adjust controls), deliberately NOT a
+     plain 📷 which read as "switch camera". Flex-centre the inline SVG. When shown via JS the
+     display is set to flex (see the rails sync), so this centres it then. */
+  #btnCamRails { align-items:center; justify-content:center; }
+  #btnCamRails > svg { display:block; }
   #btnCamRails.off { opacity:.6; }
   /* (v357) The camera sliders (and their 🎚 toggle) control the LIVE camera — while a captured
      frame is being viewed they're hidden, so nobody thinks they adjust that frame. visibility
@@ -2077,7 +2082,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
          competing with the toolbar for the same space. -->
     <div class="camera-preview-row" id="cameraPreviewRow">
     <div class="camera-wrap" id="cameraWrap">
-      <button id="btnCamRails" type="button" title="Show / hide the camera controls (focus, exposure, white balance, zoom, flip / rotate)" aria-pressed="true">📷</button>
+      <button id="btnCamRails" type="button" title="Show / hide the camera controls (focus, exposure, white balance, zoom, flip / rotate)" aria-pressed="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="13" rx="2.6"/><path d="M8.6 6.5l1.2-2h4.4l1.2 2"/><line x1="6" y1="11.3" x2="18" y2="11.3"/><line x1="6" y1="15.4" x2="18" y2="15.4"/><circle cx="9.5" cy="11.3" r="1.6" fill="currentColor" stroke="none"/><circle cx="14.5" cy="15.4" r="1.6" fill="currentColor" stroke="none"/></svg></button>
       <div id="reshootBanner" style="display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:80;background:rgba(200,50,50,.94);color:#fff;padding:8px 14px;border-radius:6px;font-size:12px;align-items:center;gap:10px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4);">
         <span id="reshootBannerText">Retaking Frame — Capture to confirm, Esc to cancel</span>
         <label style="display:flex;align-items:center;gap:4px;font-size:11px;font-weight:normal;cursor:pointer;">
@@ -11530,7 +11535,7 @@ function _wireWBRail(chk, slider, min, max, camTrack, caps){
   const sync=()=>{ const camOn=!!(typeof stream!=='undefined' && stream);
     off.style.display = (real.style.display==='none' && camOn) ? 'flex' : 'none';
     if(extra) extra.style.display = camOn ? 'flex' : 'none';
-    if(tgl) tgl.style.display = camOn ? 'block' : 'none'; };
+    if(tgl) tgl.style.display = camOn ? 'flex' : 'none'; };  // flex so the SVG icon centres (v374)
   new MutationObserver(sync).observe(real,{attributes:true, attributeFilter:['style']});
   setInterval(sync, 500); sync();
 })();
@@ -11553,12 +11558,19 @@ function _wireWBRail(chk, slider, min, max, camTrack, caps){
   // replays. Exposed as window._fbfCamRailsIntro(true) to replay on demand from the console.
   let introDone=false; try{ introDone = localStorage.getItem('fbf_camRailsIntroDone')==='1'; }catch(_){}
   if(stored!==null) introDone=true;   // a returning user with a saved choice has already met the controls
+  // The side panels auto-collapse at 1400ms on load (see setPanelCollapsed timers). Fold the
+  // rails ~1s AFTER those finish, so load doesn't hide everything at once. (v374)
+  const PANELS_DONE_MS = 1400 + 450;   // panel collapse timer + its slide transition
+  const GAP_AFTER_PANELS_MS = 1000;
+  const MIN_HOLD_MS = 800;             // always hold the reveal at least this long (covers late camera start / replay)
   function playIntro(force){
     if(introDone && !force) return;
     introDone=true; try{ localStorage.setItem('fbf_camRailsIntroDone','1'); }catch(_){}
     row.classList.remove('rails-collapsing','rails-hidden');   // reveal
     btn.classList.remove('off'); btn.setAttribute('aria-pressed','true');
     if(typeof fitViewLayer==='function') fitViewLayer();
+    // Fold at the later of: 1s after the panels settle, or MIN_HOLD after this reveal.
+    const foldAt = Math.max(performance.now() + MIN_HOLD_MS, PANELS_DONE_MS + GAP_AFTER_PANELS_MS);
     setTimeout(()=>{
       row.classList.add('rails-collapsing');                    // fold toward the button
       setTimeout(()=>{
@@ -11567,7 +11579,7 @@ function _wireWBRail(chk, slider, min, max, camTrack, caps){
         if(typeof fitViewLayer==='function') fitViewLayer();
         btn.classList.add('pulsing'); setTimeout(()=>btn.classList.remove('pulsing'), 760);  // point at the button
       }, 520);   // must match the CSS transition duration
-    }, 1200);    // hold the reveal so it's noticed
+    }, Math.max(0, foldAt - performance.now()));
   }
   window._fbfCamRailsIntro = playIntro;
   // Fire once the camera is actually running and the button is on screen.
@@ -22568,7 +22580,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v373';
+const APP_VERSION='v374';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
