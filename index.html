@@ -1566,6 +1566,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <div class="btn-row">
             <button id="btnCopyLayers">⧉ Copy</button>
             <button id="btnPasteLayers" disabled>📋 Paste</button>
+            <button id="btnPasteLayersAll" disabled title="Paste the copied layers onto EVERY frame (merges on top)">📋⇥ All</button>
           </div>
           <div id="layerClipStatus" style="font-size:10px;color:var(--muted2);">Buffer: empty</div>
         </div>
@@ -16857,8 +16858,19 @@ function _updateLayerClipUI(){
   if(_layerClipboard.paint) parts.push('paint');
   const st=document.getElementById('layerClipStatus');
   if(st) st.textContent = parts.length ? ('Buffer: '+parts.join(' + ')) : 'Buffer: empty';
-  const pb=document.getElementById('btnPasteLayers');
-  if(pb) pb.disabled = !(_layerClipboard.ink || _layerClipboard.paint);
+  const has = !!(_layerClipboard.ink || _layerClipboard.paint);
+  const pb=document.getElementById('btnPasteLayers');   if(pb)  pb.disabled  = !has;
+  const pa=document.getElementById('btnPasteLayersAll'); if(pa) pa.disabled  = !has;
+}
+// Merge one buffered layer onto a frame's stored layer, off-screen (no navigation). Returns the
+// new data URL. Composited at the live display resolution — the same space saveInk/savePaint use.
+async function _mergeLayerOntoURL(existingURL, addURL, mime, quality){
+  const w = drawCanvas.width||320, h = drawCanvas.height||240;
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const x=c.getContext('2d');
+  if(existingURL && existingURL.length>20){ const e=await loadImage(existingURL); x.drawImage(e,0,0,w,h); }
+  const a=await loadImage(addURL); x.drawImage(a,0,0,w,h);
+  return quality!=null ? c.toDataURL(mime, quality) : c.toDataURL(mime);
 }
 document.getElementById('btnCopyLayers').addEventListener('click', ()=>{
   if(state.playhead<0){ alert('Select a frame in the filmstrip first, then Copy.'); return; }
@@ -16891,6 +16903,31 @@ document.getElementById('btnPasteLayers').addEventListener('click', async ()=>{
   scheduleThumbUpdate();                      // commit ink→frame, re-bake, refresh thumbnail
   const b=document.getElementById('btnPasteLayers'), t=b.textContent;
   b.textContent='✓ Pasted'; setTimeout(()=>{ b.textContent=t; _updateLayerClipUI(); }, 1000);
+});
+// Paste onto EVERY frame (merge, off-screen). (v372) A bulk op like "Key all frames" — confirmed and
+// not individually undoable. Each frame's layers are merged and re-baked so thumbnails update.
+document.getElementById('btnPasteLayersAll').addEventListener('click', async ()=>{
+  if(!_layerClipboard.ink && !_layerClipboard.paint) return;
+  if(!state.frames.length){ alert('No frames yet.'); return; }
+  if(!confirm(`Paste the copied layers onto all ${state.frames.length} frames?\n\nThis merges on top of each frame (existing strokes are kept) and can't be undone.`)) return;
+  const btn=document.getElementById('btnPasteLayersAll'), label=btn.textContent;
+  btn.disabled=true; document.getElementById('btnPasteLayers').disabled=true;
+  if(state.playhead>=0) commitInkToFrame(state.playhead);   // don't lose current live edits
+  const saved=state.playhead;
+  for(let fi=0; fi<state.frames.length; fi++){
+    btn.textContent=`${fi+1}/${state.frames.length}`;
+    await sleep(0);
+    const f=state.frames[fi];
+    if(_layerClipboard.ink)   f.drawingDataURL = await _mergeLayerOntoURL(f.drawingDataURL, _layerClipboard.ink,   'image/png');
+    if(_layerClipboard.paint) f.paintDataURL   = await _mergeLayerOntoURL(f.paintDataURL,   _layerClipboard.paint, 'image/webp', 0.85);
+    f.bakeDirty=true;
+    state.playhead=fi;
+    await saveCurrentFrame();       // re-bake composite + thumbnail for this frame
+  }
+  state.playhead=saved;
+  if(saved>=0) await showFrame(saved);   // reload the current frame's live canvases with the merge
+  renderFilmstrip();
+  btn.textContent='✓ All done'; setTimeout(()=>{ btn.textContent=label; _updateLayerClipUI(); }, 1400);
 });
 document.getElementById('btnDrawSpray').addEventListener('click',()=>{ setDrawTool(drawTool==='spray'?'none':'spray'); });
 document.getElementById('btnDrawSmudge').addEventListener('click',()=>{ setDrawTool(drawTool==='smudge'?'none':'smudge'); });
@@ -22487,7 +22524,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v371';
+const APP_VERSION='v372';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
