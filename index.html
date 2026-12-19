@@ -6729,10 +6729,18 @@ function _applyLasso(){
 // channel involved) rather than the overlay's alpha-based per-instance mask.
 let _maskMagicMode = false;
 function _enterMaskMagicMode(){
+  if(state.playhead < 0){ alert('Navigate to a frame first to use Magic Erase.'); return; }
   exitMaskMode(); // leave brush erase/restore if active — one mask tool armed at a time; this also ensures the composite view (not mask view) is what's showing underneath
   _maskMagicMode = true;
   document.body.classList.add('maskMagicMode');
   document.getElementById('btnMaskMagic').classList.add('active');
+  // (v370 bugfix) Size _maskDataCanvas to this frame and load its existing mask, exactly as the
+  // brush mask tools do via enterMaskMode→restoreMaskForFrame. Without this, the magic erase
+  // ran against the uninitialised 300×150 default canvas (restoreMaskForFrame only runs on
+  // review when a background/transparency is set), so the flood did nothing visible and never
+  // persisted. initMaskDataCanvas (called synchronously inside restoreMaskForFrame) sizes the
+  // canvas before the user can click; the async part only re-loads any pre-existing mask.
+  restoreMaskForFrame(state.frames[state.playhead]);
   renderMaskDisplay(); // exitMaskMode() above clears the visual overlay (not the underlying data) — restore it immediately rather than leaving it blank until the first click
 }
 function _exitMaskMagicMode(){
@@ -6781,6 +6789,15 @@ async function _doMaskMagicErase(e){
   if(!f) return;
   const photo = f.baseDataURL || f.dataURL;
   if(!photo) return;
+
+  // (v370 bugfix) Defensive: if the mask data canvas isn't sized to the live canvas for this frame
+  // (e.g. it was never initialised), size it now so getImageData doesn't run on a 0/stale
+  // canvas and the flood maps to the right coordinates. _enterMaskMagicMode normally handles
+  // this; this guard covers any edge path that armed magic mode without it.
+  if(!_maskDataCanvas.width || _maskDataCanvas.width !== maskCanvas.width || _maskDataCanvas.height !== maskCanvas.height){
+    fitMaskCanvas();
+    initMaskDataCanvas();
+  }
 
   const rect = maskCanvas.getBoundingClientRect();
   const cx = (e.clientX - rect.left) * (maskCanvas.width / rect.width);
@@ -7462,8 +7479,18 @@ let _diffApplyMode = 'add'; // (v245) always combine now — 'replace' removed, 
 });
 // (v245) Replace/Combine toggle removed — same reasoning as chroma key just above.
 
-// Key-category "Reset" (↺): put every slider back to its default and undo its
-// effect by re-previewing the key from a clean session. Mode/colour are left alone.
+// Key-category "Reset" (↺): put every slider back to its default AND undo the key's effect.
+// Mode/colour are left alone.
+//
+// (v370 bugfix) Keying is additive — each preview combines the fresh matte onto a STABLE base mask
+// captured when the key session began (_keySession.base), so repeated slider drags don't stack.
+// The old reset just nulled the session and re-previewed; because the next _keyCombineBase then
+// re-captured the base from the already-keyed f.maskDataURL, the erased area could only stay the
+// same or grow — the reset set the sliders but never shrank the effect on screen ("doesn't
+// impact the live view"). The honest fix for "…and undo their effect" is to restore the frame's
+// mask to that pre-key base (which preserves any manual erasing that predated the key session),
+// then refresh the on-screen mask and re-bake — regardless of whether a composite target is set
+// (the preview path early-returned in that state, another reason reset appeared to do nothing).
 function _resetKeySliders(defs, previewFn){
   for(const [id,val] of defs){
     const el=document.getElementById(id);
@@ -7472,8 +7499,27 @@ function _resetKeySliders(defs, previewFn){
     const lab=document.getElementById(id+'Val');
     if(lab) lab.textContent=String(val);
   }
+  const fi = state.playhead;
+  if(fi >= 0 && fi < state.frames.length){
+    const f = state.frames[fi];
+    if(f){
+      // Undo this session's key contribution by reverting to the base captured at its start.
+      if(_keySession && _keySession.fi === fi){
+        f.maskDataURL = _keySession.base || '';
+        f.bakeDirty = true;
+        state.dirtyFrame = true;
+      }
+      _resetKeySession();
+      // Refresh the live mask overlay from the restored mask, then re-bake the composite so the
+      // main preview image updates too. Done directly (not via the preview fn) so it runs even
+      // with no composite target and never re-applies the key.
+      restoreMaskForFrame(f);
+      const note=document.getElementById('chromaPreviewNote'); if(note) note.style.display='none';
+      if(typeof _scheduleKeyBake==='function') _scheduleKeyBake();
+      return;
+    }
+  }
   _resetKeySession();
-  if(typeof previewFn==='function') previewFn();
 }
 document.getElementById('btnChromaResetAll').addEventListener('click',()=>{
   _resetKeySliders([['chromaTol',20],['chromaFeather',10],['chromaPedestal',0],['chromaChoke',0],['chromaSpill',50],['chromaContrast',0]], _chromaPreviewCurrent);
@@ -22370,7 +22416,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v369';
+const APP_VERSION='v370';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
