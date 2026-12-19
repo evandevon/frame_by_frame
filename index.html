@@ -1556,6 +1556,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="section-body">
         <div class="frame-tool-message">🔒 Can't be applied to 'live view' — select a frame in the filmstrip to use these.</div>
 
+        <div class="section-subhead">Copy / paste layers</div>
+        <div class="tool-group">
+          <div style="font-size:10px;color:var(--muted2);line-height:1.35;margin-bottom:3px;">Copy a frame's drawing to reuse on another frame. <b>Paste</b> merges on top — it won't wipe what's already there.</div>
+          <div class="draw-panel-row" style="gap:12px;">
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;"><input type="checkbox" id="chkLayerInk" checked> Ink (pen)</label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;"><input type="checkbox" id="chkLayerPaint" checked> Paint (spray/smudge)</label>
+          </div>
+          <div class="btn-row">
+            <button id="btnCopyLayers">⧉ Copy</button>
+            <button id="btnPasteLayers" disabled>📋 Paste</button>
+          </div>
+          <div id="layerClipStatus" style="font-size:10px;color:var(--muted2);">Buffer: empty</div>
+        </div>
+
         <div class="section-subhead">Erase ink</div>
         <div class="tool-group">
           <div class="btn-row">
@@ -16821,6 +16835,63 @@ function _updateSpraySettingsVisibility(){
 
 document.getElementById('btnDrawPen').addEventListener('click',()=>{ setDrawTool(drawTool==='pen'?'none':'pen'); });
 document.getElementById('btnDrawEraser').addEventListener('click',()=>{ setDrawTool(drawTool==='eraser'?'none':'eraser'); });
+
+// ── Copy / paste ink + paint layers (v371) ──
+// A persistent in-app buffer so a frame's drawing can be reused on another frame. The two
+// checkboxes pick which layers Copy grabs: ink = pen strokes on drawCanvas, paint = spray/
+// smudge on paintCanvas (the same two per-frame layers the rest of the app stores as
+// drawingDataURL / paintDataURL). Paste MERGES the buffer onto the current frame with
+// source-over — it never clears existing strokes — scales to the target frame's resolution,
+// and is a single undoable step (recordUndo('draw') snapshots both canvases).
+let _layerClipboard = { ink:null, paint:null };
+function _canvasHasContent(cv){
+  try{
+    const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+    for(let i=3;i<d.length;i+=4){ if(d[i]!==0) return true; }
+  }catch(_){}
+  return false;
+}
+function _updateLayerClipUI(){
+  const parts=[];
+  if(_layerClipboard.ink)   parts.push('ink');
+  if(_layerClipboard.paint) parts.push('paint');
+  const st=document.getElementById('layerClipStatus');
+  if(st) st.textContent = parts.length ? ('Buffer: '+parts.join(' + ')) : 'Buffer: empty';
+  const pb=document.getElementById('btnPasteLayers');
+  if(pb) pb.disabled = !(_layerClipboard.ink || _layerClipboard.paint);
+}
+document.getElementById('btnCopyLayers').addEventListener('click', ()=>{
+  if(state.playhead<0){ alert('Select a frame in the filmstrip first, then Copy.'); return; }
+  const wantInk   = document.getElementById('chkLayerInk').checked;
+  const wantPaint = document.getElementById('chkLayerPaint').checked;
+  if(!wantInk && !wantPaint){ alert('Tick at least one layer — Ink or Paint — to copy.'); return; }
+  commitInkToFrame(state.playhead);          // make sure the live canvases reflect this frame
+  _layerClipboard = { ink:null, paint:null };
+  if(wantInk)   _layerClipboard.ink   = _canvasHasContent(drawCanvas)  ? saveInk()   : null;
+  if(wantPaint) _layerClipboard.paint = _canvasHasContent(paintCanvas) ? savePaint() : null;
+  _updateLayerClipUI();
+  const b=document.getElementById('btnCopyLayers'), t=b.textContent;
+  b.textContent = (_layerClipboard.ink||_layerClipboard.paint) ? '✓ Copied' : 'Nothing to copy';
+  setTimeout(()=>{ b.textContent=t; }, 1000);
+});
+document.getElementById('btnPasteLayers').addEventListener('click', async ()=>{
+  if(state.playhead<0){ alert('Select a frame to paste onto.'); return; }
+  if(!_layerClipboard.ink && !_layerClipboard.paint) return;
+  recordUndo('draw');                        // one undo step reverts both canvases
+  if(_layerClipboard.ink){
+    const img=await loadImage(_layerClipboard.ink);
+    drawCtx.globalCompositeOperation='source-over';
+    drawCtx.drawImage(img, 0, 0, drawCanvas.width, drawCanvas.height);
+  }
+  if(_layerClipboard.paint){
+    const img=await loadImage(_layerClipboard.paint);
+    paintCtx.globalCompositeOperation='source-over';
+    paintCtx.drawImage(img, 0, 0, paintCanvas.width, paintCanvas.height);
+  }
+  scheduleThumbUpdate();                      // commit ink→frame, re-bake, refresh thumbnail
+  const b=document.getElementById('btnPasteLayers'), t=b.textContent;
+  b.textContent='✓ Pasted'; setTimeout(()=>{ b.textContent=t; _updateLayerClipUI(); }, 1000);
+});
 document.getElementById('btnDrawSpray').addEventListener('click',()=>{ setDrawTool(drawTool==='spray'?'none':'spray'); });
 document.getElementById('btnDrawSmudge').addEventListener('click',()=>{ setDrawTool(drawTool==='smudge'?'none':'smudge'); });
 document.getElementById('btnDrawGlow').addEventListener('click',()=>{ setDrawTool(drawTool==='glow'?'none':'glow'); });
@@ -22416,7 +22487,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v370';
+const APP_VERSION='v371';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
