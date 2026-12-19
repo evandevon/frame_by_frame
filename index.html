@@ -925,6 +925,11 @@
   #refLayerStage.ref-hidden-all { display:none; }
   .ref-layer-item { position:absolute; pointer-events:auto; box-sizing:border-box;
     border:1px dashed rgba(255,255,255,.5); cursor:move; touch-action:none; }
+  /* (v375) Ruler guide: a line with evenly-spaced marks. The box itself has no border (the
+     SVG line IS the visual); only the selected ring (added inline) distinguishes it. */
+  .ref-layer-item.ref-ruler { border:none !important; box-shadow:none !important; }
+  .ref-layer-item.ref-ruler .ref-img-wrap { height:30px; }
+  .ref-layer-item.ref-ruler svg { display:block; width:100%; height:30px; overflow:visible; }
   .ref-layer-item .ref-img-wrap { display:block; width:100%; }
   .ref-layer-item img { display:block; width:100%; height:auto; pointer-events:none;
     -webkit-user-drag:none; user-select:none; }
@@ -2394,6 +2399,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         </div>
         <div class="btn-row" style="margin-top:4px;">
           <button id="btnAddRefLayerURL" title="Fetch an image, GIF, or video from a direct URL">+ Reference URL</button>
+        </div>
+        <div class="btn-row" style="margin-top:4px;">
+          <button id="btnAddRefRuler" title="Add a ruler guide — a line with evenly-spaced marks to plan where an object sits each frame. A guide only; never saved into frames or exported.">+ Ruler</button>
         </div>
         <input type="file" id="refLayerInput" accept=".png,image/png,.gif,image/gif,.mp4,.webm,.mov,video/*" style="display:none">
         <div class="btn-row" id="refURLRow" style="display:none;margin-top:4px;">
@@ -13585,7 +13593,7 @@ async function addReferenceLayer(file){
   const name = file.name.replace(/\.[^.]+$/, '').slice(0,40) || 'reference';
   const color = REF_COLORS[state.referenceLayers.length % REF_COLORS.length];
   const layer = {
-    id:_newRefId(), name, frames, frameIdx:0, color,
+    id:_newRefId(), name, frames, frameIdx:0, color, kind:'image',
     x:8, y:8, w:35, h:null, rot:0, flipX:false, flipY:false, opacity:60, visible:true,
   };
   recordUndo('reflayers');
@@ -13595,6 +13603,50 @@ async function addReferenceLayer(file){
   renderRefLayerPanel();
   logSessionEvent('reflayer', 'Added 1 reference layer', 'Added {n} reference layers');
   scheduleAutosave();
+}
+
+// ── Ruler guide (v375) ──
+// A reference-layer KIND that draws a straight line with evenly-spaced marks instead of an
+// image. It reuses the whole reference-layer machinery — position (x,y), length (w), angle
+// (rot), opacity, show/hide, selection, undo, save — so it's a display-only posing guide that
+// never bakes into a frame or exports. `gradations` = how many marks sit along the line
+// (including both ends). No frames, so the frame-nav bar never appears for it.
+function addRulerLayer(){
+  if(state.referenceLayers.length >= REF_MAX_LAYERS){
+    alert(`You can have up to ${REF_MAX_LAYERS} reference layers at once — delete one first.`);
+    return;
+  }
+  const color = REF_COLORS[state.referenceLayers.length % REF_COLORS.length];
+  const nRulers = state.referenceLayers.filter(l=>l.kind==='ruler').length;
+  const layer = {
+    id:_newRefId(), kind:'ruler', name:`Ruler ${nRulers+1}`, color,
+    frames:[], frameIdx:0,                 // no image frames
+    x:15, y:48, w:70, h:null, rot:0, flipX:false, flipY:false, opacity:85, visible:true,
+    gradations:5,
+  };
+  recordUndo('reflayers');
+  state.referenceLayers.push(layer);
+  _refSelectedId = layer.id;
+  renderRefLayerStage();
+  renderRefLayerPanel();
+  logSessionEvent('reflayer', 'Added 1 ruler guide', 'Added {n} ruler guides');
+  scheduleAutosave();
+}
+// Build the ruler's SVG: a baseline plus `gradations` evenly-spaced ticks (ends taller).
+// viewBox is a fixed 1000×30 with preserveAspectRatio="none" so ticks spread with the ruler's
+// length while height stays constant; non-scaling-stroke keeps the strokes crisp at any length.
+function _rulerSVG(layer, isSelected){
+  const g = Math.max(2, Math.min(60, parseInt(layer.gradations)||5));
+  const col = layer.color || '#fff';
+  const sw = isSelected ? 3 : 2;
+  let ticks = `<line x1="0" y1="15" x2="1000" y2="15" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+  for(let i=0;i<g;i++){
+    const x = (i/(g-1))*1000;
+    const end = (i===0||i===g-1);
+    const y1 = end?2:7, y2 = end?28:23;
+    ticks += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+  }
+  return `<svg viewBox="0 0 1000 30" preserveAspectRatio="none">${ticks}</svg>`;
 }
 
 // Guess a media type from a URL's extension, for the rare case a server doesn't send a
@@ -13669,21 +13721,33 @@ function renderRefLayerStage(){
     // CSS transform applies to all descendants. The outer box now stays a stable,
     // always-upright bounding box that just resizes; only the image content inside it
     // flips or rotates.
+    const isRuler = layer.kind==='ruler';
+    if(isRuler) el.classList.add('ref-ruler');
+
     const imgWrap=document.createElement('div');
     imgWrap.className='ref-img-wrap';
     imgWrap.style.transform = `rotate(${layer.rot||0}deg) scaleX(${layer.flipX?-1:1}) scaleY(${layer.flipY?-1:1})`;
 
-    const img=document.createElement('img');
-    img.src=layer.frames[layer.frameIdx];
-    img.draggable=false;
-    imgWrap.appendChild(img);
+    if(isRuler){
+      imgWrap.innerHTML = _rulerSVG(layer, isSelected);   // line + evenly-spaced marks, no image
+    } else {
+      const img=document.createElement('img');
+      img.src=layer.frames[layer.frameIdx];
+      img.draggable=false;
+      imgWrap.appendChild(img);
+    }
     el.appendChild(imgWrap);
 
     // Name shown directly under the image — quick identification without needing to check
     // the panel, especially with several overlapping layers loaded at once.
+    // (v375) Rulers get a small corner tag instead of the full-width caption bar (which looked
+    // like a solid block behind a thin line); images keep the centered caption.
     const nameLabel=document.createElement('div'); nameLabel.className='ref-name-label';
     nameLabel.textContent=layer.name;
     nameLabel.style.background=color+'cc';
+    if(isRuler){
+      nameLabel.style.cssText='position:absolute;top:-16px;left:0;display:inline-block;width:auto;padding:1px 6px;border-radius:3px;font-size:10px;white-space:nowrap;background:'+color+'cc;color:#000;font-weight:600;';
+    }
     el.appendChild(nameLabel);
 
     // Three independent, separately-positioned pieces (see CSS): management (flip/hide/
@@ -13695,10 +13759,19 @@ function renderRefLayerStage(){
       b.addEventListener('click',ev=>{ ev.stopPropagation(); fn(); }); return b; };
 
     const mgmtBar=document.createElement('div'); mgmtBar.className='ref-mgmt-bar';
-    mgmtBar.appendChild(mk('⇄','Flip horizontally',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipX=!layer.flipX; renderRefLayerStage(); scheduleAutosave(); }));
-    mgmtBar.appendChild(mk('↕','Flip vertically',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipY=!layer.flipY; renderRefLayerStage(); scheduleAutosave(); }));
+    if(isRuler){
+      // Ruler marks: − / count / + (flip is meaningless on a symmetric line, so it's dropped).
+      const setGrad=(d)=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,(parseInt(layer.gradations)||5)+d)); renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); };
+      mgmtBar.appendChild(mk('−','Fewer marks',()=>setGrad(-1)));
+      const gc=document.createElement('span'); gc.className='ref-count'; gc.textContent=`${layer.gradations||5} marks`; gc.style.padding='0 4px';
+      mgmtBar.appendChild(gc);
+      mgmtBar.appendChild(mk('＋','More marks',()=>setGrad(1)));
+    } else {
+      mgmtBar.appendChild(mk('⇄','Flip horizontally',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipX=!layer.flipX; renderRefLayerStage(); scheduleAutosave(); }));
+      mgmtBar.appendChild(mk('↕','Flip vertically',()=>{ recordUndo('reflayer-xform',layer.id); layer.flipY=!layer.flipY; renderRefLayerStage(); scheduleAutosave(); }));
+    }
     mgmtBar.appendChild(mk('👁','Hide this reference layer',()=>{ recordUndo('reflayer-xform',layer.id); layer.visible=false; renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); }));
-    mgmtBar.appendChild(mk('🗑','Delete this reference layer',()=>{
+    mgmtBar.appendChild(mk('🗑',isRuler?'Delete this ruler':'Delete this reference layer',()=>{
       recordUndo('reflayers');
       state.referenceLayers = state.referenceLayers.filter(l=>l.id!==layer.id);
       renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave();
@@ -13799,12 +13872,27 @@ function renderRefLayerPanel(){
       _refSelect(layer.id);
     });
 
-    const thumb=document.createElement('img'); thumb.src=layer.frames[0];
-    row.appendChild(thumb);
+    if(layer.kind==='ruler'){
+      const g=document.createElement('div');       // a little ruler glyph instead of a photo thumb
+      g.style.cssText=`width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#1a1a1a;color:${layer.color||'#fff'};font-size:16px;`;
+      g.textContent='📏';
+      row.appendChild(g);
+    } else {
+      const thumb=document.createElement('img'); thumb.src=layer.frames[0];
+      row.appendChild(thumb);
+    }
 
     const name=document.createElement('input'); name.className='ref-name'; name.value=layer.name;
     name.addEventListener('change',()=>{ layer.name=name.value.slice(0,40)||'reference'; renderRefLayerStage(); scheduleAutosave(); });
     row.appendChild(name);
+
+    if(layer.kind==='ruler'){
+      const marks=document.createElement('input'); marks.type='number'; marks.min='2'; marks.max='60'; marks.value=layer.gradations||5;
+      marks.title='Number of marks along the ruler'; marks.style.cssText='width:46px;flex:none;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:11px;padding:3px 4px;border-radius:4px;';
+      marks.addEventListener('change',()=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,parseInt(marks.value)||5)); marks.value=layer.gradations; renderRefLayerStage(); scheduleAutosave(); });
+      marks.addEventListener('click',e=>e.stopPropagation());
+      row.appendChild(marks);
+    }
 
     // Flip lives on the reference image itself now (see renderRefLayerStage) — kept here
     // only: eye (a hidden layer has no on-canvas presence to click, so this is the only way
@@ -13828,6 +13916,7 @@ function renderRefLayerPanel(){
 }
 
 document.getElementById('btnAddRefLayer').addEventListener('click',()=>document.getElementById('refLayerInput').click());
+document.getElementById('btnAddRefRuler').addEventListener('click',addRulerLayer);
 document.getElementById('refLayerInput').addEventListener('change', async e=>{
   const file=e.target.files[0]; if(!file) return;
   e.target.value='';
@@ -17452,7 +17541,7 @@ function _captureCurrent(kind, arg){
     if(!layer) return null;
     return {kind:'reflayer-xform', id:arg, assetId:arg,
       x:layer.x, y:layer.y, w:layer.w, h:layer.h, rot:layer.rot,
-      flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible};
+      flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible, gradations:layer.gradations};
   }
   if(kind==='audio'){
     // (v202) Unlike 'frames'/'reflayers', a genuine full clone here is cheap: clips and
@@ -17511,7 +17600,7 @@ function _entriesDiffer(a,b){
   if(a.kind==='overlays') return JSON.stringify(a.overlays)!==JSON.stringify(b.overlays);
   if(a.kind==='asset')    return a.url!==b.url;
   if(a.kind==='ovmask')   return a.mask!==b.mask;
-  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible;
+  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations;
   if(a.kind==='audio') return JSON.stringify(a.tracks)!==JSON.stringify(b.tracks) || JSON.stringify(a.clips)!==JSON.stringify(b.clips) || JSON.stringify(a.markers)!==JSON.stringify(b.markers);
   return true; // mask is only recorded at real edits, so always treat as a change
 }
@@ -17615,6 +17704,7 @@ function _restoreEntry(entry){
     if(layer){
       layer.x=entry.x; layer.y=entry.y; layer.w=entry.w; layer.h=entry.h; layer.rot=entry.rot;
       layer.flipX=entry.flipX; layer.flipY=entry.flipY; layer.opacity=entry.opacity; layer.visible=entry.visible;
+      if(entry.gradations!=null) layer.gradations=entry.gradations;
     }
     renderRefLayerStage(); renderRefLayerPanel();
     scheduleAutosave();
@@ -19243,6 +19333,7 @@ async function doSaveProject(tutorialMeta){
       id:l.id, name:l.name, frameCount:l.frames.length, frameIdx:l.frameIdx,
       x:l.x, y:l.y, w:l.w, h:l.h, rot:l.rot, flipX:l.flipX, flipY:l.flipY,
       opacity:l.opacity, visible:l.visible, color:l.color,
+      kind:l.kind||'image', gradations:l.gradations,   // (v375) ruler guides
     })),
     audioTracks: state.audioTracks.map(t=>({id:t.id, muted:t.muted, clips:t.clips.map(cid=>({...audioClips[cid]}))})),
     audioMarkers: state.audioMarkers.map(m=>({id:m.id, time:m.time})), // (v299)
@@ -19685,6 +19776,7 @@ async function loadProjectFromBlob(blob, filename){
         x:l.x??8, y:l.y??8, w:l.w??35, h:l.h??null, rot:l.rot||0,
         flipX:!!l.flipX, flipY:!!l.flipY, opacity:l.opacity??60, visible:l.visible!==false,
         color:l.color||REF_COLORS[i%REF_COLORS.length],
+        kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
       });
     }
     for(const l of state.referenceLayers){
@@ -20371,6 +20463,7 @@ async function _restoreSnapshot(snap){
     x:l.x??8, y:l.y??8, w:l.w??35, h:l.h??null, rot:l.rot||0,
     flipX:!!l.flipX, flipY:!!l.flipY, opacity:l.opacity??60, visible:l.visible!==false,
     color:l.color||REF_COLORS[i%REF_COLORS.length],
+    kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
   }));
   for(const l of state.referenceLayers){
     const n=parseInt(String(l.id).replace('ref',''));
@@ -22580,7 +22673,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v374';
+const APP_VERSION='v375';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
