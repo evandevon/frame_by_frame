@@ -13729,9 +13729,9 @@ function _wireRulerDrag(el, layer){
 // filmed at a steady frame rate. Display-only: never baked into a frame or exported.
 // The ordered list of guide shapes you cycle through by clicking the shape icon.
 // 'straight' replaces the old ruler; 'arc' is the thrown-ball parabola. More can slot in here.
-const GUIDE_SHAPES = ['straight','arc'];
-const GUIDE_SHAPE_GLYPH = { straight:'📏', arc:'⤴' };
-const GUIDE_SHAPE_NAME  = { straight:'Straight (ruler)', arc:'Arc (thrown ball)' };
+const GUIDE_SHAPES = ['straight','arc','circle'];
+const GUIDE_SHAPE_GLYPH = { straight:'📏', arc:'⤴', circle:'◯' };
+const GUIDE_SHAPE_NAME  = { straight:'Straight (ruler)', arc:'Arc (thrown ball)', circle:'Circle (orbit / swing)' };
 // A guide's effective shape. Legacy 'ruler' layers have no shape field → treat as straight;
 // legacy 'curve' layers (pre-shape) → arc, matching how they used to render.
 function _guideShape(layer){ return layer.shape || (layer.kind==='ruler' ? 'straight' : 'arc'); }
@@ -13775,6 +13775,12 @@ function _cycleGuideShape(layer){
     const flat = (layer.cx==null || layer.cy==null) || (Math.abs(layer.cx-mx)<3 && Math.abs(layer.cy-my)<3);
     if(flat){ layer.cx = mx; layer.cy = my - 33; }
   }
+  // A circle keeps its own centre (ox,oy) + rim point (rx,ry). Seed them from the current
+  // A→B line the first time: centre at the midpoint, rim at B (so radius = half the line).
+  if(next==='circle' && (layer.ox==null || layer.oy==null || layer.rx==null || layer.ry==null)){
+    layer.ox = (layer.ax+layer.bx)/2; layer.oy = (layer.ay+layer.by)/2;
+    layer.rx = layer.bx; layer.ry = layer.by;
+  }
   renderRefLayerStage();
   renderRefLayerPanel();
   scheduleAutosave();
@@ -13812,9 +13818,10 @@ function _renderCurveLayer(stage, layer, isSelected){
   if(layer.ax==null && (layer.x!=null||layer.w!=null)){
     const e=_rulerEndpoints(layer); layer.ax=e.ax; layer.ay=e.ay; layer.bx=e.bx; layer.by=e.by;
   }
+  const shape = _guideShape(layer);
+  if(shape==='circle'){ _renderCircleLayer(stage, layer, isSelected); return; }
   const col = layer.color || '#fff';
   const sw = isSelected ? 3 : 2;
-  const shape = _guideShape(layer);
   const isArc = (shape==='arc');
   const sr = stage.getBoundingClientRect(); const W=sr.width||1, H=sr.height||1;
   // Straight guides reuse the exact same Bézier math as arcs, just with the control point
@@ -13890,6 +13897,78 @@ function _wireCurveDrag(el, layer){
   if(kA) kA.addEventListener('pointerdown', e=>begin('a',e));
   if(kB) kB.addEventListener('pointerdown', e=>begin('b',e));
   if(kC) kC.addEventListener('pointerdown', e=>begin('c',e));
+  if(hit) hit.addEventListener('pointerdown', e=>begin('move',e));
+}
+
+// Render ONE circle guide: a full ring with `gradations` evenly-spaced radial ticks, a centre
+// knob and a rim knob. The ring is built as a many-point polyline in pixel space (then mapped
+// to %), so it stays a TRUE circle on screen even though the stage is stretched (non-square).
+function _renderCircleLayer(stage, layer, isSelected){
+  const col = layer.color || '#fff';
+  const sw = isSelected ? 3 : 2;
+  const sr = stage.getBoundingClientRect(); const W=sr.width||1, H=sr.height||1;
+  const O={x:(layer.ox)/100*W, y:(layer.oy)/100*H};
+  const Rp={x:(layer.rx)/100*W, y:(layer.ry)/100*H};
+  const r = Math.hypot(Rp.x-O.x, Rp.y-O.y) || 1;
+  const start = Math.atan2(Rp.y-O.y, Rp.x-O.x);
+  const g = Math.max(2, Math.min(60, parseInt(layer.gradations)||5));
+  const toPct = (p)=> `${(p.x/W*100)} ${(p.y/H*100)}`;
+  // Ring as a closed polyline tracing a true pixel-space circle.
+  const STEPS=96; let ring='';
+  for(let i=0;i<=STEPS;i++){ const a=i/STEPS*Math.PI*2; ring += (i?'L ':'M ')+toPct({x:O.x+r*Math.cos(a), y:O.y+r*Math.sin(a)}); }
+  ring+='Z';
+  // Radial ticks evenly around the circle, starting at the rim knob's angle.
+  let marks='';
+  for(let k=0;k<g;k++){
+    const a=start + k*Math.PI*2/g; const dir={x:Math.cos(a), y:Math.sin(a)};
+    const P={x:O.x+r*dir.x, y:O.y+r*dir.y};
+    const half = (k===0)?12:8;   // rim-angle tick a touch longer so the start reads
+    const inner={x:P.x-dir.x*half, y:P.y-dir.y*half}, outer={x:P.x+dir.x*half, y:P.y+dir.y*half};
+    marks+=`<line x1="${inner.x/W*100}" y1="${inner.y/H*100}" x2="${outer.x/W*100}" y2="${outer.y/H*100}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+  }
+  const el=document.createElement('div');
+  el.className='ref-layer-item ref-ruler';
+  el.dataset.id=layer.id;
+  el.style.cssText=`left:0;top:0;width:100%;height:100%;opacity:${(layer.opacity!=null?layer.opacity:90)/100};pointer-events:none;`;
+  el.innerHTML =
+    `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;">`
+    + `<path d="${ring}" fill="none" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>${marks}</svg>`
+    + `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;">`
+    + `<path class="ruler-hit" d="${ring}" fill="none" stroke="rgba(0,0,0,0)" stroke-width="16" vector-effect="non-scaling-stroke" style="pointer-events:stroke;cursor:move;"/></svg>`
+    // dashed radius line from centre to rim so the rim knob reads as a handle
+    + `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:.4;">`
+    + `<line x1="${layer.ox}" y1="${layer.oy}" x2="${layer.rx}" y2="${layer.ry}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`
+    + `<div class="ruler-tag" style="position:absolute;left:${layer.ox}%;top:${layer.oy}%;transform:translate(-50%,-50%) translateY(-14px);background:${col}cc;color:#000;font-weight:600;font-size:10px;padding:1px 6px;border-radius:3px;white-space:nowrap;pointer-events:none;">${(layer.name||'Circle').replace(/[<>&]/g,'')}</div>`
+    + `<div class="ruler-knob circle-knob-o" style="position:absolute;left:${layer.ox}%;top:${layer.oy}%;background:${col};"></div>`
+    + `<div class="ruler-knob circle-knob-r" style="position:absolute;left:${layer.rx}%;top:${layer.ry}%;"></div>`;
+  el.querySelectorAll('.ruler-knob').forEach(k=>{ k.style.borderColor=col; });
+  stage.appendChild(el);
+  _wireCircleDrag(el, layer);
+}
+function _wireCircleDrag(el, layer){
+  const stage=document.getElementById('refLayerStage');
+  const kO=el.querySelector('.circle-knob-o'), kR=el.querySelector('.circle-knob-r'), hit=el.querySelector('.ruler-hit');
+  let mode=null, sx=0, sy=0, s=null, sr=null;
+  const clamp=v=>Math.max(-10,Math.min(110,v));
+  function begin(m,e){
+    _refSelect(layer.id);
+    mode=m; sx=e.clientX; sy=e.clientY; sr=stage.getBoundingClientRect();
+    s={ox:layer.ox,oy:layer.oy,rx:layer.rx,ry:layer.ry};
+    beginUndo('reflayer-xform', layer.id);
+    e.preventDefault(); e.stopPropagation();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, {once:true});
+  }
+  function onMove(e){
+    if(!mode) return;
+    const dx=(e.clientX-sx)/sr.width*100, dy=(e.clientY-sy)/sr.height*100;
+    if(mode==='r'){ layer.rx=clamp(s.rx+dx); layer.ry=clamp(s.ry+dy); }          // resize + rotate
+    else { layer.ox=clamp(s.ox+dx); layer.oy=clamp(s.oy+dy); layer.rx=clamp(s.rx+dx); layer.ry=clamp(s.ry+dy); }  // move whole circle
+    renderRefLayerStage();
+  }
+  function onUp(){ window.removeEventListener('pointermove', onMove); mode=null; finalizeUndo(); scheduleAutosave(); }
+  if(kO) kO.addEventListener('pointerdown', e=>begin('o',e));
+  if(kR) kR.addEventListener('pointerdown', e=>begin('r',e));
   if(hit) hit.addEventListener('pointerdown', e=>begin('move',e));
 }
 
@@ -14152,9 +14231,10 @@ function renderRefLayerPanel(){
 
     list.appendChild(row);
 
-    if(isGuide){
+    if(isGuide && _guideShape(layer)!=='circle'){
       // Mark-distribution slider on its own line: Even (equal spacing) ↔ Centred (marks bunch
       // toward the middle of the line / the apex of an arc — the fast-slow-fast thrown-ball feel).
+      // (Hidden for circles: a closed loop has no single middle to bunch toward.)
       const sp=document.createElement('div'); sp.className='ref-layer-row';
       sp.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 8px 9px;border-left:4px solid '+(layer.color||'#fff')+';';
       const even=document.createElement('span'); even.textContent='Even'; even.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
@@ -17801,7 +17881,8 @@ function _captureCurrent(kind, arg){
       x:layer.x, y:layer.y, w:layer.w, h:layer.h, rot:layer.rot,
       flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible, gradations:layer.gradations,
       ax:layer.ax, ay:layer.ay, bx:layer.bx, by:layer.by,
-      cx:layer.cx, cy:layer.cy, spacing:layer.spacing, shape:layer.shape};   // (v377) curve apex + spacing; (v378) guide shape
+      cx:layer.cx, cy:layer.cy, spacing:layer.spacing, shape:layer.shape,   // (v377) curve apex + spacing; (v378) guide shape
+      ox:layer.ox, oy:layer.oy, rx:layer.rx, ry:layer.ry};   // (v379) circle centre + rim
   }
   if(kind==='audio'){
     // (v202) Unlike 'frames'/'reflayers', a genuine full clone here is cheap: clips and
@@ -17860,7 +17941,7 @@ function _entriesDiffer(a,b){
   if(a.kind==='overlays') return JSON.stringify(a.overlays)!==JSON.stringify(b.overlays);
   if(a.kind==='asset')    return a.url!==b.url;
   if(a.kind==='ovmask')   return a.mask!==b.mask;
-  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations||a.ax!==b.ax||a.ay!==b.ay||a.bx!==b.bx||a.by!==b.by||a.cx!==b.cx||a.cy!==b.cy||a.spacing!==b.spacing||a.shape!==b.shape;
+  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations||a.ax!==b.ax||a.ay!==b.ay||a.bx!==b.bx||a.by!==b.by||a.cx!==b.cx||a.cy!==b.cy||a.spacing!==b.spacing||a.shape!==b.shape||a.ox!==b.ox||a.oy!==b.oy||a.rx!==b.rx||a.ry!==b.ry;
   if(a.kind==='audio') return JSON.stringify(a.tracks)!==JSON.stringify(b.tracks) || JSON.stringify(a.clips)!==JSON.stringify(b.clips) || JSON.stringify(a.markers)!==JSON.stringify(b.markers);
   return true; // mask is only recorded at real edits, so always treat as a change
 }
@@ -17969,6 +18050,7 @@ function _restoreEntry(entry){
       if(entry.cx!=null){ layer.cx=entry.cx; layer.cy=entry.cy; }
       if(entry.spacing!=null) layer.spacing=entry.spacing;
       if(entry.shape!=null) layer.shape=entry.shape;
+      if(entry.ox!=null){ layer.ox=entry.ox; layer.oy=entry.oy; layer.rx=entry.rx; layer.ry=entry.ry; }
     }
     renderRefLayerStage(); renderRefLayerPanel();
     scheduleAutosave();
@@ -19600,6 +19682,7 @@ async function doSaveProject(tutorialMeta){
       kind:l.kind||'image', gradations:l.gradations,   // (v375) ruler guides
       ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,              // (v376) ruler endpoints
       cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape,  // (v377) curve apex + spacing; (v378) guide shape
+      ox:l.ox, oy:l.oy, rx:l.rx, ry:l.ry,                  // (v379) circle centre + rim
     })),
     audioTracks: state.audioTracks.map(t=>({id:t.id, muted:t.muted, clips:t.clips.map(cid=>({...audioClips[cid]}))})),
     audioMarkers: state.audioMarkers.map(m=>({id:m.id, time:m.time})), // (v299)
@@ -20045,6 +20128,7 @@ async function loadProjectFromBlob(blob, filename){
         kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
         ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
         cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape, // (v377) curve; (v378) guide shape
+        ox:l.ox, oy:l.oy, rx:l.rx, ry:l.ry,                 // (v379) circle centre + rim
       });
     }
     for(const l of state.referenceLayers){
@@ -20734,6 +20818,7 @@ async function _restoreSnapshot(snap){
     kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
     ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
     cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape, // (v377) curve; (v378) guide shape
+    ox:l.ox, oy:l.oy, rx:l.rx, ry:l.ry,                 // (v379) circle centre + rim
   }));
   for(const l of state.referenceLayers){
     const n=parseInt(String(l.id).replace('ref',''));
@@ -22943,7 +23028,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v378';
+const APP_VERSION='v379';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
