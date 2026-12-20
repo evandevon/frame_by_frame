@@ -27,7 +27,7 @@
        lighter secondary tone for reference/help text that has no enabled/disabled state
        of its own (tool hints, small subtitle captions) — readable, but still visually
        secondary to real labels and values, which now use --text. */
-    --left-w:297px; --right-w:290px; /* (v380) widened so the guide-layer rows (shape icon + marks stepper + name + eye/delete) fit without horizontal scrolling; was 228 */
+    --left-w:297px; --right-w:228px; /* (v303) 20% wider than the original 190px. (v381) guide rows are now a two-line card, so no extra width is needed. */
     /* (v295, height tuned in v296) 0px when there's no audio at all (the row is collapsed
        to nothing); JS sets this to calc(var(--thumb-size) * 0.3) once any audio clip
        exists. Folded into .filmstrip-panel's own height below (at every responsive
@@ -13761,10 +13761,9 @@ function addLineGuide(){
   scheduleAutosave();
 }
 
-// Advance a guide to the next shape in GUIDE_SHAPES (wrapping). Undoable; persists.
-function _cycleGuideShape(layer){
-  const cur = _guideShape(layer);
-  const next = GUIDE_SHAPES[(GUIDE_SHAPES.indexOf(cur)+1) % GUIDE_SHAPES.length];
+// Set a guide to a specific shape (used by the segmented shape switch). Undoable; persists.
+function _setGuideShape(layer, next){
+  if(next===_guideShape(layer) && layer.shape) return;   // no-op if already that shape
   recordUndo('reflayer-xform', layer.id);
   layer.kind = 'curve';            // normalise any legacy ruler into the unified guide
   layer.shape = next;
@@ -13784,6 +13783,11 @@ function _cycleGuideShape(layer){
   renderRefLayerStage();
   renderRefLayerPanel();
   scheduleAutosave();
+}
+// Advance a guide to the next shape in GUIDE_SHAPES (wrapping). Kept for any callers.
+function _cycleGuideShape(layer){
+  const cur = _guideShape(layer);
+  _setGuideShape(layer, GUIDE_SHAPES[(GUIDE_SHAPES.indexOf(cur)+1) % GUIDE_SHAPES.length]);
 }
 function _qbez(p0,p1,p2,t){ const u=1-t; return {x:u*u*p0.x+2*u*t*p1.x+t*t*p2.x, y:u*u*p0.y+2*u*t*p1.y+t*t*p2.y}; }
 function _qbezTan(p0,p1,p2,t){ const u=1-t; return {x:2*u*(p1.x-p0.x)+2*t*(p2.x-p1.x), y:2*u*(p1.y-p0.y)+2*t*(p2.y-p1.y)}; }
@@ -14169,87 +14173,92 @@ function renderRefLayerPanel(){
   if(!list) return;
   list.innerHTML='';
   for(const layer of state.referenceLayers){
-    const row=document.createElement('div'); row.className='ref-layer-row';
-    row.style.borderLeft = `4px solid ${layer.color||'#fff'}`;
-    if(layer.id===_refSelectedId) row.style.background = 'rgba(255,255,255,.08)';
-    row.addEventListener('click', e=>{
-      if(e.target.tagName==='INPUT' || e.target.tagName==='BUTTON') return; // let those handle themselves
-      _refSelect(layer.id);
-    });
-
+    const col = layer.color||'#fff';
     const isGuide = (layer.kind==='ruler'||layer.kind==='curve');
+
+    // Shared eye (show/hide) + trash (delete) buttons — identical for guides and media layers.
+    const mkEye=()=>{ const eye=document.createElement('button'); eye.className='ref-eye'+(layer.visible?'':' off');
+      eye.textContent='👁'; eye.title='Show/hide this reference layer';
+      eye.addEventListener('click',e=>{ e.stopPropagation(); recordUndo('reflayer-xform',layer.id); layer.visible=!layer.visible; renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); });
+      return eye; };
+    const mkDel=()=>{ const del=document.createElement('button'); del.textContent='🗑'; del.title='Delete this reference layer';
+      del.addEventListener('click',e=>{ e.stopPropagation(); recordUndo('reflayers'); state.referenceLayers=state.referenceLayers.filter(l=>l.id!==layer.id); renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); });
+      return del; };
+
     if(isGuide){
-      const sh=_guideShape(layer);
-      const g=document.createElement('button');    // clickable shape icon: click to cycle line type
-      g.type='button';
-      g.style.cssText=`width:38px;height:38px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;background:#1a1a1a;border:1px solid ${layer.color||'#555'};color:${layer.color||'#fff'};font-size:18px;cursor:pointer;line-height:1;`;
-      g.textContent = GUIDE_SHAPE_GLYPH[sh] || '⤴';
-      g.title = `Shape: ${GUIDE_SHAPE_NAME[sh]||sh} — click to change`;
-      g.addEventListener('click',e=>{ e.stopPropagation(); _cycleGuideShape(layer); });
-      row.appendChild(g);
-    } else {
-      const thumb=document.createElement('img'); thumb.src=layer.frames[0];
-      row.appendChild(thumb);
+      // ───────── Two-line guide card ─────────
+      // Line 1: name (full width) + eye + trash — so the name is always readable and the
+      // trash never gets pushed off the edge. Line 2: a segmented shape switch + marks
+      // stepper. Line 3 (line/arc only): the Even↔Centred slider.
+      const shape=_guideShape(layer);
+      const card=document.createElement('div'); card.className='ref-layer-row ref-guide-card';
+      card.style.cssText=`display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:8px;border-left:4px solid ${col};`+(layer.id===_refSelectedId?'background:rgba(255,255,255,.08);':'');
+      card.addEventListener('click',e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON') return; _refSelect(layer.id); });
+
+      // Line 1
+      const r1=document.createElement('div'); r1.style.cssText='display:flex;align-items:center;gap:6px;';
+      const name=document.createElement('input'); name.className='ref-name'; name.value=layer.name; name.style.cssText='flex:1;min-width:0;';
+      name.addEventListener('change',()=>{ layer.name=name.value.slice(0,40)||'reference'; renderRefLayerStage(); scheduleAutosave(); });
+      r1.appendChild(name); r1.appendChild(mkEye()); r1.appendChild(mkDel());
+      card.appendChild(r1);
+
+      // Line 2: segmented shape switch + marks stepper
+      const r2=document.createElement('div'); r2.style.cssText='display:flex;align-items:center;gap:8px;';
+      const seg=document.createElement('div'); seg.style.cssText='display:flex;flex:1;min-width:0;border:1px solid var(--border);border-radius:6px;overflow:hidden;';
+      GUIDE_SHAPES.forEach((sh,i)=>{
+        const b=document.createElement('button'); b.type='button'; b.textContent=GUIDE_SHAPE_GLYPH[sh]; b.title=GUIDE_SHAPE_NAME[sh];
+        const on=(sh===shape);
+        b.style.cssText=`flex:1;min-width:0;border:none;${i?'border-left:1px solid var(--border);':''}padding:6px 0;font-size:15px;line-height:1;cursor:pointer;background:${on?col:'#1c1c1c'};color:${on?'#000':'var(--muted2)'};`;
+        b.addEventListener('click',e=>{ e.stopPropagation(); _setGuideShape(layer, sh); });
+        seg.appendChild(b);
+      });
+      r2.appendChild(seg);
+      const wrap=document.createElement('div'); wrap.style.cssText='display:flex;align-items:center;flex:none;gap:0;';
+      const num=document.createElement('span'); num.textContent=layer.gradations||5; num.title='Number of marks';
+      num.style.cssText='min-width:26px;height:30px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;color:var(--text);flex:none;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);';
+      const setMarks=(v)=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,v)); num.textContent=layer.gradations; renderRefLayerStage(); scheduleAutosave(); };
+      const mkStep=(txt,fn,title,rad)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt; b.title=title;
+        b.style.cssText=`width:30px;height:30px;flex:none;font-size:17px;line-height:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;border-radius:${rad};`;
+        b.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); return b; };
+      const minus=mkStep('−',()=>setMarks((parseInt(layer.gradations)||5)-1),'One fewer mark','5px 0 0 5px');
+      const plus =mkStep('+',()=>setMarks((parseInt(layer.gradations)||5)+1),'One more mark','0 5px 5px 0'); plus.style.borderLeft='none';
+      wrap.appendChild(minus); wrap.appendChild(num); wrap.appendChild(plus);
+      r2.appendChild(wrap);
+      card.appendChild(r2);
+
+      // Line 3: Even ↔ Centred (hidden for circles — a loop has no single midpoint)
+      if(shape!=='circle'){
+        const r3=document.createElement('div'); r3.style.cssText='display:flex;align-items:center;gap:8px;';
+        const even=document.createElement('span'); even.textContent='Even'; even.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
+        const cent=document.createElement('span'); cent.textContent='Centred'; cent.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
+        const sl=document.createElement('input'); sl.type='range'; sl.min='0'; sl.max='100'; sl.value=(layer.spacing==null?0:layer.spacing);
+        sl.title='Even spreads marks evenly along the line; Centred bunches them toward the middle / apex (thrown-ball timing)';
+        sl.style.cssText='flex:1;min-width:0;height:22px;accent-color:'+col+';';
+        let spUndo=false;
+        sl.addEventListener('pointerdown',()=>{ if(!spUndo){ recordUndo('reflayer-xform',layer.id); spUndo=true; } });
+        sl.addEventListener('input',()=>{ layer.spacing=parseInt(sl.value); renderRefLayerStage(); });
+        sl.addEventListener('change',()=>{ spUndo=false; scheduleAutosave(); });
+        sl.addEventListener('click',e=>e.stopPropagation());
+        r3.appendChild(even); r3.appendChild(sl); r3.appendChild(cent);
+        card.appendChild(r3);
+      }
+
+      list.appendChild(card);
+      continue;
     }
 
+    // ───────── Image / GIF / video reference layer (single row) ─────────
+    const row=document.createElement('div'); row.className='ref-layer-row';
+    row.style.borderLeft = `4px solid ${col}`;
+    if(layer.id===_refSelectedId) row.style.background = 'rgba(255,255,255,.08)';
+    row.addEventListener('click', e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON') return; _refSelect(layer.id); });
+    const thumb=document.createElement('img'); thumb.src=layer.frames[0]; row.appendChild(thumb);
     const name=document.createElement('input'); name.className='ref-name'; name.value=layer.name;
     name.addEventListener('change',()=>{ layer.name=name.value.slice(0,40)||'reference'; renderRefLayerStage(); scheduleAutosave(); });
     row.appendChild(name);
-
-    if(isGuide){
-      // Marks count as a big, tap-friendly − N + stepper (replaces the tiny number spinner).
-      const wrap=document.createElement('div'); wrap.style.cssText='display:flex;align-items:center;flex:none;gap:0;';
-      const setMarks=(v)=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,v)); num.textContent=layer.gradations; renderRefLayerStage(); scheduleAutosave(); };
-      const mkStep=(txt,fn,title)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt; b.title=title;
-        b.style.cssText='width:26px;height:28px;flex:none;font-size:16px;line-height:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;';
-        b.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); return b; };
-      const num=document.createElement('span'); num.textContent=layer.gradations||5;
-      num.title='Number of marks'; num.style.cssText='min-width:24px;text-align:center;font-size:13px;color:var(--text);flex:none;';
-      const minus=mkStep('−',()=>setMarks((parseInt(layer.gradations)||5)-1),'One fewer mark'); minus.style.borderRadius='5px 0 0 5px';
-      const plus =mkStep('+',()=>setMarks((parseInt(layer.gradations)||5)+1),'One more mark'); plus.style.borderRadius='0 5px 5px 0'; plus.style.borderLeft='none';
-      num.style.borderTop='1px solid var(--border)'; num.style.borderBottom='1px solid var(--border)'; num.style.padding='0 2px'; num.style.height='28px'; num.style.display='flex'; num.style.alignItems='center'; num.style.background='var(--surface)';
-      wrap.appendChild(minus); wrap.appendChild(num); wrap.appendChild(plus);
-      row.appendChild(wrap);
-    }
-
-    // Flip lives on the reference image itself now (see renderRefLayerStage) — kept here
-    // only: eye (a hidden layer has no on-canvas presence to click, so this is the only way
-    // to bring it back) and delete (same reasoning — a hidden layer also has no on-canvas
-    // delete button to reach).
-    const eye=document.createElement('button'); eye.className='ref-eye'+(layer.visible?'':' off');
-    eye.textContent='👁'; eye.title='Show/hide this reference layer';
-    eye.addEventListener('click',()=>{ recordUndo('reflayer-xform',layer.id); layer.visible=!layer.visible; renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave(); });
-    row.appendChild(eye);
-
-    const del=document.createElement('button'); del.textContent='🗑'; del.title='Delete this reference layer';
-    del.addEventListener('click',()=>{
-      recordUndo('reflayers');
-      state.referenceLayers = state.referenceLayers.filter(l=>l.id!==layer.id);
-      renderRefLayerStage(); renderRefLayerPanel(); scheduleAutosave();
-    });
-    row.appendChild(del);
-
+    row.appendChild(mkEye());
+    row.appendChild(mkDel());
     list.appendChild(row);
-
-    if(isGuide && _guideShape(layer)!=='circle'){
-      // Mark-distribution slider on its own line: Even (equal spacing) ↔ Centred (marks bunch
-      // toward the middle of the line / the apex of an arc — the fast-slow-fast thrown-ball feel).
-      // (Hidden for circles: a closed loop has no single middle to bunch toward.)
-      const sp=document.createElement('div'); sp.className='ref-layer-row';
-      sp.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 8px 9px;border-left:4px solid '+(layer.color||'#fff')+';';
-      const even=document.createElement('span'); even.textContent='Even'; even.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
-      const cent=document.createElement('span'); cent.textContent='Centred'; cent.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
-      const sl=document.createElement('input'); sl.type='range'; sl.min='0'; sl.max='100'; sl.value=(layer.spacing==null?0:layer.spacing);
-      sl.title='Even spreads marks evenly along the line; Centred bunches them toward the middle / apex (thrown-ball timing)';
-      sl.style.cssText='flex:1;min-width:0;height:22px;accent-color:'+(layer.color||'var(--accent)')+';';
-      let spUndo=false;
-      sl.addEventListener('pointerdown',()=>{ if(!spUndo){ recordUndo('reflayer-xform',layer.id); spUndo=true; } });
-      sl.addEventListener('input',()=>{ layer.spacing=parseInt(sl.value); renderRefLayerStage(); });
-      sl.addEventListener('change',()=>{ spUndo=false; scheduleAutosave(); });
-      sl.addEventListener('click',e=>e.stopPropagation());
-      sp.appendChild(even); sp.appendChild(sl); sp.appendChild(cent);
-      list.appendChild(sp);
-    }
   }
 }
 
@@ -23028,7 +23037,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v380';
+const APP_VERSION='v381';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
