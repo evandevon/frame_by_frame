@@ -27,7 +27,7 @@
        lighter secondary tone for reference/help text that has no enabled/disabled state
        of its own (tool hints, small subtitle captions) — readable, but still visually
        secondary to real labels and values, which now use --text. */
-    --left-w:297px; --right-w:228px; /* (v303) 20% wider than the original 190px */
+    --left-w:297px; --right-w:290px; /* (v380) widened so the guide-layer rows (shape icon + marks stepper + name + eye/delete) fit without horizontal scrolling; was 228 */
     /* (v295, height tuned in v296) 0px when there's no audio at all (the row is collapsed
        to nothing); JS sets this to calc(var(--thumb-size) * 0.3) once any audio clip
        exists. Folded into .filmstrip-panel's own height below (at every responsive
@@ -23028,7 +23028,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v379';
+const APP_VERSION='v380';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
