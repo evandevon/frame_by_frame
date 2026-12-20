@@ -2404,8 +2404,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <button id="btnAddRefLayerURL" title="Fetch an image, GIF, or video from a direct URL">+ Reference URL</button>
         </div>
         <div class="btn-row" style="margin-top:4px;">
-          <button id="btnAddRefRuler" title="Add a ruler guide — a line with evenly-spaced marks to plan where an object sits each frame. A guide only; never saved into frames or exported.">+ Ruler</button>
-          <button id="btnAddRefCurve" title="Add a curve guide — a parabola (like a thrown ball) with marks you can space evenly or bunch toward the apex. A guide only; never saved into frames or exported.">+ Curve</button>
+          <button id="btnAddRefCurve" title="Add a guide line, then click its shape icon to switch between a straight line (use it like a ruler) and an arc (like a thrown ball). A guide only; never saved into frames or exported.">+ Line guide</button>
         </div>
         <input type="file" id="refLayerInput" accept=".png,image/png,.gif,image/gif,.mp4,.webm,.mov,video/*" style="display:none">
         <div class="btn-row" id="refURLRow" style="display:none;margin-top:4px;">
@@ -13728,59 +13727,107 @@ function _wireRulerDrag(el, layer){
 // `spacing` (0..100) blends their distribution from EVEN (equal arc-length, 0) to GRAVITY (equal
 // Bézier-parameter, 100) which bunches marks toward the flat apex — the natural look of a ball
 // filmed at a steady frame rate. Display-only: never baked into a frame or exported.
-function addCurveLayer(){
+// The ordered list of guide shapes you cycle through by clicking the shape icon.
+// 'straight' replaces the old ruler; 'arc' is the thrown-ball parabola. More can slot in here.
+const GUIDE_SHAPES = ['straight','arc'];
+const GUIDE_SHAPE_GLYPH = { straight:'📏', arc:'⤴' };
+const GUIDE_SHAPE_NAME  = { straight:'Straight (ruler)', arc:'Arc (thrown ball)' };
+// A guide's effective shape. Legacy 'ruler' layers have no shape field → treat as straight;
+// legacy 'curve' layers (pre-shape) → arc, matching how they used to render.
+function _guideShape(layer){ return layer.shape || (layer.kind==='ruler' ? 'straight' : 'arc'); }
+
+function addLineGuide(){
   if(state.referenceLayers.length >= REF_MAX_LAYERS){
     alert(`You can have up to ${REF_MAX_LAYERS} reference layers at once — delete one first.`);
     return;
   }
   const color = REF_COLORS[state.referenceLayers.length % REF_COLORS.length];
-  const nCurves = state.referenceLayers.filter(l=>l.kind==='curve').length;
-  const off = (nCurves*6)%24;
+  const nGuides = state.referenceLayers.filter(l=>l.kind==='curve'||l.kind==='ruler').length;
+  const off = (nGuides*6)%24;
   const layer = {
-    id:_newRefId(), kind:'curve', name:`Curve ${nCurves+1}`, color,
+    id:_newRefId(), kind:'curve', shape:'straight', name:`Line ${nGuides+1}`, color,
     frames:[], frameIdx:0,
-    ax:18, ay:75+ (0), bx:82, by:75, cx:50, cy:20+off,   // start, end (on a baseline), apex control up high
-    opacity:90, visible:true, gradations:7, spacing:100,  // default GRAVITY spacing (thrown-ball look)
+    // Start straight across the middle. cx/cy hold a raised apex so that cycling to the
+    // arc shape immediately shows a sensible parabola (straight mode just ignores them).
+    ax:16, ay:55, bx:84, by:55, cx:50, cy:22+off,
+    opacity:90, visible:true, gradations:7, spacing:0,   // default EVEN marks (ruler-like)
   };
   recordUndo('reflayers');
   state.referenceLayers.push(layer);
   _refSelectedId = layer.id;
   renderRefLayerStage();
   renderRefLayerPanel();
-  logSessionEvent('reflayer', 'Added 1 curve guide', 'Added {n} curve guides');
+  logSessionEvent('reflayer', 'Added 1 line guide', 'Added {n} line guides');
+  scheduleAutosave();
+}
+
+// Advance a guide to the next shape in GUIDE_SHAPES (wrapping). Undoable; persists.
+function _cycleGuideShape(layer){
+  const cur = _guideShape(layer);
+  const next = GUIDE_SHAPES[(GUIDE_SHAPES.indexOf(cur)+1) % GUIDE_SHAPES.length];
+  recordUndo('reflayer-xform', layer.id);
+  layer.kind = 'curve';            // normalise any legacy ruler into the unified guide
+  layer.shape = next;
+  // Make sure an arc has a usable apex: if cx/cy are missing or sit on the A→B line (so the
+  // "arc" would look flat), lift them off the midpoint. A deliberately-placed apex is kept.
+  if(next==='arc'){
+    const mx=(layer.ax+layer.bx)/2, my=(layer.ay+layer.by)/2;
+    const flat = (layer.cx==null || layer.cy==null) || (Math.abs(layer.cx-mx)<3 && Math.abs(layer.cy-my)<3);
+    if(flat){ layer.cx = mx; layer.cy = my - 33; }
+  }
+  renderRefLayerStage();
+  renderRefLayerPanel();
   scheduleAutosave();
 }
 function _qbez(p0,p1,p2,t){ const u=1-t; return {x:u*u*p0.x+2*u*t*p1.x+t*t*p2.x, y:u*u*p0.y+2*u*t*p1.y+t*t*p2.y}; }
 function _qbezTan(p0,p1,p2,t){ const u=1-t; return {x:2*u*(p1.x-p0.x)+2*t*(p2.x-p1.x), y:2*u*(p1.y-p0.y)+2*t*(p2.y-p1.y)}; }
-// Return the Bézier parameter t for each of `g` marks, blending even arc-length ↔ equal-t.
+// Return the Bézier parameter t for each of `g` marks.
+// `spacing` (0..100) is the CENTRED strength: 0 = evenly spaced along the line; 100 = marks
+// bunched hard toward the middle of the path (the apex of an arc, the centre of a straight
+// line), leaving the ends sparse — the fast-slow-fast feel of a thrown object near its apex.
 function _curveMarkTs(p0,p1,p2,g,spacing){
-  // Build an arc-length table (in px space) to invert for even spacing.
-  const N=200, pts=[], cum=[0];
-  let prev=_qbez(p0,p1,p2,0); pts.push(prev);
-  for(let i=1;i<=N;i++){ const q=_qbez(p0,p1,p2,i/N); pts.push(q); cum.push(cum[i-1]+Math.hypot(q.x-prev.x,q.y-prev.y)); prev=q; }
+  // Build an arc-length table (in px space) so marks are spaced along the real path length.
+  const N=200, cum=[0];
+  let prev=_qbez(p0,p1,p2,0);
+  for(let i=1;i<=N;i++){ const q=_qbez(p0,p1,p2,i/N); cum.push(cum[i-1]+Math.hypot(q.x-prev.x,q.y-prev.y)); prev=q; }
   const total=cum[N]||1;
-  const tForArc=(f)=>{ // invert cumulative length → t
+  const tForArc=(f)=>{ // invert cumulative length fraction → t
     const target=f*total; let lo=0; while(lo<N && cum[lo+1]<target) lo++;
     const segLen=cum[lo+1]-cum[lo]||1; const frac=(target-cum[lo])/segLen; return (lo+frac)/N;
   };
-  const evenW=(100-Math.max(0,Math.min(100,spacing)))/100;   // 0 = full gravity, 1 = full even
+  // Centring: push each mark's arc-length fraction toward 0.5. Power P grows with strength,
+  // so at full strength marks pile up near the middle (much stronger than the old blend).
+  const s = Math.max(0,Math.min(100, spacing==null?0:spacing))/100;
+  const P = 1 + s*4.5;   // 1 (even) … 5.5 (strongly centred)
+  const centred = (f)=> 0.5 + 0.5*Math.sign(2*f-1)*Math.pow(Math.abs(2*f-1), P);
   const ts=[];
   for(let i=0;i<g;i++){
-    const f = g<=1?0:i/(g-1);
-    const tEven=tForArc(f), tGrav=f;          // equal-t IS the gravity/thrown-ball distribution
-    ts.push(tEven*evenW + tGrav*(1-evenW));
+    const f = g<=1 ? 0 : i/(g-1);
+    ts.push(tForArc(centred(f)));
   }
   return ts;
 }
 function _renderCurveLayer(stage, layer, isSelected){
+  // Back-compat: a pre-v376 ruler stored x/y/w/rot instead of endpoints — derive them once.
+  if(layer.ax==null && (layer.x!=null||layer.w!=null)){
+    const e=_rulerEndpoints(layer); layer.ax=e.ax; layer.ay=e.ay; layer.bx=e.bx; layer.by=e.by;
+  }
   const col = layer.color || '#fff';
   const sw = isSelected ? 3 : 2;
+  const shape = _guideShape(layer);
+  const isArc = (shape==='arc');
   const sr = stage.getBoundingClientRect(); const W=sr.width||1, H=sr.height||1;
-  const P0={x:layer.ax/100*W,y:layer.ay/100*H}, P2={x:layer.bx/100*W,y:layer.by/100*H}, P1={x:layer.cx/100*W,y:layer.cy/100*H};
+  // Straight guides reuse the exact same Bézier math as arcs, just with the control point
+  // pinned to the midpoint — so the curve collapses to a straight A→B line and the mark /
+  // tangent code below needs no special case. cx/cy are kept for when it cycles back to arc.
+  const cX = isArc ? layer.cx : (layer.ax+layer.bx)/2;
+  const cY = isArc ? layer.cy : (layer.ay+layer.by)/2;
+  const P0={x:layer.ax/100*W,y:layer.ay/100*H}, P2={x:layer.bx/100*W,y:layer.by/100*H}, P1={x:cX/100*W,y:cY/100*H};
   const g=Math.max(2,Math.min(60,parseInt(layer.gradations)||5));
-  const ts=_curveMarkTs(P0,P1,P2,g,layer.spacing==null?100:layer.spacing);
-  // Bézier path in % coords (control point is the % control, so the SVG path matches px math).
-  const pathD=`M ${layer.ax} ${layer.ay} Q ${layer.cx} ${layer.cy} ${layer.bx} ${layer.by}`;
+  const ts=_curveMarkTs(P0,P1,P2,g,layer.spacing==null?0:layer.spacing);
+  const pathD = isArc
+    ? `M ${layer.ax} ${layer.ay} Q ${layer.cx} ${layer.cy} ${layer.bx} ${layer.by}`
+    : `M ${layer.ax} ${layer.ay} L ${layer.bx} ${layer.by}`;
   let marks='';
   for(let i=0;i<g;i++){
     const t=ts[i]; const P=_qbez(P0,P1,P2,t); const tan=_qbezTan(P0,P1,P2,t);
@@ -13789,6 +13836,15 @@ function _renderCurveLayer(stage, layer, isSelected){
     const a={x:(P.x+perp.x*half)/W*100,y:(P.y+perp.y*half)/H*100}, b={x:(P.x-perp.x*half)/W*100,y:(P.y-perp.y*half)/H*100};
     marks+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
   }
+  // Apex control handle + its dashed guide lines only exist for arcs.
+  const apexGuides = isArc
+    ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:.4;">`
+      + `<line x1="${layer.ax}" y1="${layer.ay}" x2="${layer.cx}" y2="${layer.cy}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`
+      + `<line x1="${layer.bx}" y1="${layer.by}" x2="${layer.cx}" y2="${layer.cy}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`
+    : '';
+  const apexKnob = isArc
+    ? `<div class="ruler-knob curve-knob-c" style="position:absolute;left:${layer.cx}%;top:${layer.cy}%;background:${col};"></div>`
+    : '';
   const el=document.createElement('div');
   el.className='ref-layer-item ref-ruler';   // reuse ruler knob styling
   el.dataset.id=layer.id;
@@ -13798,14 +13854,11 @@ function _renderCurveLayer(stage, layer, isSelected){
     + `<path d="${pathD}" fill="none" stroke="${col}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>${marks}</svg>`
     + `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;">`
     + `<path class="ruler-hit" d="${pathD}" fill="none" stroke="rgba(0,0,0,0)" stroke-width="16" vector-effect="non-scaling-stroke" style="pointer-events:stroke;cursor:move;"/></svg>`
-    + `<div class="ruler-tag" style="position:absolute;left:${layer.ax}%;top:${layer.ay}%;transform:translate(-50%,-150%);background:${col}cc;color:#000;font-weight:600;font-size:10px;padding:1px 6px;border-radius:3px;white-space:nowrap;pointer-events:none;">${(layer.name||'Curve').replace(/[<>&]/g,'')}</div>`
-    // dashed guide lines from the apex control to the ends (so the handle reads as a control)
-    + `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:.4;">`
-    + `<line x1="${layer.ax}" y1="${layer.ay}" x2="${layer.cx}" y2="${layer.cy}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`
-    + `<line x1="${layer.bx}" y1="${layer.by}" x2="${layer.cx}" y2="${layer.cy}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`
+    + `<div class="ruler-tag" style="position:absolute;left:${layer.ax}%;top:${layer.ay}%;transform:translate(-50%,-150%);background:${col}cc;color:#000;font-weight:600;font-size:10px;padding:1px 6px;border-radius:3px;white-space:nowrap;pointer-events:none;">${(layer.name||'Line').replace(/[<>&]/g,'')}</div>`
+    + apexGuides
     + `<div class="ruler-knob curve-knob-a" style="position:absolute;left:${layer.ax}%;top:${layer.ay}%;"></div>`
     + `<div class="ruler-knob curve-knob-b" style="position:absolute;left:${layer.bx}%;top:${layer.by}%;"></div>`
-    + `<div class="ruler-knob curve-knob-c" style="position:absolute;left:${layer.cx}%;top:${layer.cy}%;background:${col};"></div>`;  // apex control filled with layer colour
+    + apexKnob;
   el.querySelectorAll('.ruler-knob').forEach(k=>{ k.style.borderColor=col; });
   stage.appendChild(el);
   _wireCurveDrag(el, layer);
@@ -13895,8 +13948,7 @@ function renderRefLayerStage(){
     if(!layer.visible) continue;
     // (v376) Ruler: a two-endpoint guide. Rendered full-stage with its own knobs, so it's
     // handled entirely here and skips the image box / generic handles below.
-    if(layer.kind==='ruler'){ _renderRulerLayer(stage, layer, layer.id===_refSelectedId); continue; }
-    if(layer.kind==='curve'){ _renderCurveLayer(stage, layer, layer.id===_refSelectedId); continue; }
+    if(layer.kind==='ruler'||layer.kind==='curve'){ _renderCurveLayer(stage, layer, layer.id===_refSelectedId); continue; }
     const el=document.createElement('div');
     el.className='ref-layer-item';
     el.dataset.id=layer.id;
@@ -14048,9 +14100,13 @@ function renderRefLayerPanel(){
 
     const isGuide = (layer.kind==='ruler'||layer.kind==='curve');
     if(isGuide){
-      const g=document.createElement('div');       // a glyph instead of a photo thumb
-      g.style.cssText=`width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#1a1a1a;color:${layer.color||'#fff'};font-size:16px;`;
-      g.textContent = layer.kind==='curve' ? '⤴' : '📏';
+      const sh=_guideShape(layer);
+      const g=document.createElement('button');    // clickable shape icon: click to cycle line type
+      g.type='button';
+      g.style.cssText=`width:38px;height:38px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;background:#1a1a1a;border:1px solid ${layer.color||'#555'};color:${layer.color||'#fff'};font-size:18px;cursor:pointer;line-height:1;`;
+      g.textContent = GUIDE_SHAPE_GLYPH[sh] || '⤴';
+      g.title = `Shape: ${GUIDE_SHAPE_NAME[sh]||sh} — click to change`;
+      g.addEventListener('click',e=>{ e.stopPropagation(); _cycleGuideShape(layer); });
       row.appendChild(g);
     } else {
       const thumb=document.createElement('img'); thumb.src=layer.frames[0];
@@ -14062,11 +14118,19 @@ function renderRefLayerPanel(){
     row.appendChild(name);
 
     if(isGuide){
-      const marks=document.createElement('input'); marks.type='number'; marks.min='2'; marks.max='60'; marks.value=layer.gradations||5;
-      marks.title='Number of marks along the '+layer.kind; marks.style.cssText='width:46px;flex:none;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:11px;padding:3px 4px;border-radius:4px;';
-      marks.addEventListener('change',()=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,parseInt(marks.value)||5)); marks.value=layer.gradations; renderRefLayerStage(); scheduleAutosave(); });
-      marks.addEventListener('click',e=>e.stopPropagation());
-      row.appendChild(marks);
+      // Marks count as a big, tap-friendly − N + stepper (replaces the tiny number spinner).
+      const wrap=document.createElement('div'); wrap.style.cssText='display:flex;align-items:center;flex:none;gap:0;';
+      const setMarks=(v)=>{ recordUndo('reflayer-xform',layer.id); layer.gradations=Math.max(2,Math.min(60,v)); num.textContent=layer.gradations; renderRefLayerStage(); scheduleAutosave(); };
+      const mkStep=(txt,fn,title)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt; b.title=title;
+        b.style.cssText='width:26px;height:28px;flex:none;font-size:16px;line-height:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;';
+        b.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); return b; };
+      const num=document.createElement('span'); num.textContent=layer.gradations||5;
+      num.title='Number of marks'; num.style.cssText='min-width:24px;text-align:center;font-size:13px;color:var(--text);flex:none;';
+      const minus=mkStep('−',()=>setMarks((parseInt(layer.gradations)||5)-1),'One fewer mark'); minus.style.borderRadius='5px 0 0 5px';
+      const plus =mkStep('+',()=>setMarks((parseInt(layer.gradations)||5)+1),'One more mark'); plus.style.borderRadius='0 5px 5px 0'; plus.style.borderLeft='none';
+      num.style.borderTop='1px solid var(--border)'; num.style.borderBottom='1px solid var(--border)'; num.style.padding='0 2px'; num.style.height='28px'; num.style.display='flex'; num.style.alignItems='center'; num.style.background='var(--surface)';
+      wrap.appendChild(minus); wrap.appendChild(num); wrap.appendChild(plus);
+      row.appendChild(wrap);
     }
 
     // Flip lives on the reference image itself now (see renderRefLayerStage) — kept here
@@ -14088,31 +14152,29 @@ function renderRefLayerPanel(){
 
     list.appendChild(row);
 
-    if(layer.kind==='curve'){
-      // Spacing slider on its own line under the curve's row: Even (equal arc-length) ↔ Gravity
-      // (equal Bézier-t, bunches marks toward the apex like a thrown ball).
+    if(isGuide){
+      // Mark-distribution slider on its own line: Even (equal spacing) ↔ Centred (marks bunch
+      // toward the middle of the line / the apex of an arc — the fast-slow-fast thrown-ball feel).
       const sp=document.createElement('div'); sp.className='ref-layer-row';
-      sp.style.cssText='display:flex;align-items:center;gap:6px;padding:2px 6px 6px;border-left:4px solid '+(layer.color||'#fff')+';';
-      const lab=document.createElement('span'); lab.textContent='Spacing'; lab.style.cssText='font-size:10px;color:var(--muted2);flex:none;';
-      const even=document.createElement('span'); even.textContent='Even'; even.style.cssText='font-size:9px;color:var(--muted2);flex:none;';
-      const grav=document.createElement('span'); grav.textContent='Gravity'; grav.style.cssText='font-size:9px;color:var(--muted2);flex:none;';
-      const sl=document.createElement('input'); sl.type='range'; sl.min='0'; sl.max='100'; sl.value=(layer.spacing==null?100:layer.spacing);
-      sl.title='Even spreads marks evenly; Gravity bunches them toward the apex (thrown-ball timing)';
-      sl.style.cssText='flex:1;min-width:0;accent-color:'+(layer.color||'var(--accent)')+';';
+      sp.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 8px 9px;border-left:4px solid '+(layer.color||'#fff')+';';
+      const even=document.createElement('span'); even.textContent='Even'; even.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
+      const cent=document.createElement('span'); cent.textContent='Centred'; cent.style.cssText='font-size:11px;color:var(--muted2);flex:none;';
+      const sl=document.createElement('input'); sl.type='range'; sl.min='0'; sl.max='100'; sl.value=(layer.spacing==null?0:layer.spacing);
+      sl.title='Even spreads marks evenly along the line; Centred bunches them toward the middle / apex (thrown-ball timing)';
+      sl.style.cssText='flex:1;min-width:0;height:22px;accent-color:'+(layer.color||'var(--accent)')+';';
       let spUndo=false;
       sl.addEventListener('pointerdown',()=>{ if(!spUndo){ recordUndo('reflayer-xform',layer.id); spUndo=true; } });
       sl.addEventListener('input',()=>{ layer.spacing=parseInt(sl.value); renderRefLayerStage(); });
       sl.addEventListener('change',()=>{ spUndo=false; scheduleAutosave(); });
       sl.addEventListener('click',e=>e.stopPropagation());
-      sp.appendChild(lab); sp.appendChild(even); sp.appendChild(sl); sp.appendChild(grav);
+      sp.appendChild(even); sp.appendChild(sl); sp.appendChild(cent);
       list.appendChild(sp);
     }
   }
 }
 
 document.getElementById('btnAddRefLayer').addEventListener('click',()=>document.getElementById('refLayerInput').click());
-document.getElementById('btnAddRefRuler').addEventListener('click',addRulerLayer);
-document.getElementById('btnAddRefCurve').addEventListener('click',addCurveLayer);
+document.getElementById('btnAddRefCurve').addEventListener('click',addLineGuide);
 document.getElementById('refLayerInput').addEventListener('change', async e=>{
   const file=e.target.files[0]; if(!file) return;
   e.target.value='';
@@ -17739,7 +17801,7 @@ function _captureCurrent(kind, arg){
       x:layer.x, y:layer.y, w:layer.w, h:layer.h, rot:layer.rot,
       flipX:layer.flipX, flipY:layer.flipY, opacity:layer.opacity, visible:layer.visible, gradations:layer.gradations,
       ax:layer.ax, ay:layer.ay, bx:layer.bx, by:layer.by,
-      cx:layer.cx, cy:layer.cy, spacing:layer.spacing};   // (v377) curve apex + spacing
+      cx:layer.cx, cy:layer.cy, spacing:layer.spacing, shape:layer.shape};   // (v377) curve apex + spacing; (v378) guide shape
   }
   if(kind==='audio'){
     // (v202) Unlike 'frames'/'reflayers', a genuine full clone here is cheap: clips and
@@ -17798,7 +17860,7 @@ function _entriesDiffer(a,b){
   if(a.kind==='overlays') return JSON.stringify(a.overlays)!==JSON.stringify(b.overlays);
   if(a.kind==='asset')    return a.url!==b.url;
   if(a.kind==='ovmask')   return a.mask!==b.mask;
-  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations||a.ax!==b.ax||a.ay!==b.ay||a.bx!==b.bx||a.by!==b.by||a.cx!==b.cx||a.cy!==b.cy||a.spacing!==b.spacing;
+  if(a.kind==='reflayer-xform') return a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.rot!==b.rot||a.flipX!==b.flipX||a.flipY!==b.flipY||a.visible!==b.visible||a.gradations!==b.gradations||a.ax!==b.ax||a.ay!==b.ay||a.bx!==b.bx||a.by!==b.by||a.cx!==b.cx||a.cy!==b.cy||a.spacing!==b.spacing||a.shape!==b.shape;
   if(a.kind==='audio') return JSON.stringify(a.tracks)!==JSON.stringify(b.tracks) || JSON.stringify(a.clips)!==JSON.stringify(b.clips) || JSON.stringify(a.markers)!==JSON.stringify(b.markers);
   return true; // mask is only recorded at real edits, so always treat as a change
 }
@@ -17906,6 +17968,7 @@ function _restoreEntry(entry){
       if(entry.ax!=null){ layer.ax=entry.ax; layer.ay=entry.ay; layer.bx=entry.bx; layer.by=entry.by; }
       if(entry.cx!=null){ layer.cx=entry.cx; layer.cy=entry.cy; }
       if(entry.spacing!=null) layer.spacing=entry.spacing;
+      if(entry.shape!=null) layer.shape=entry.shape;
     }
     renderRefLayerStage(); renderRefLayerPanel();
     scheduleAutosave();
@@ -19536,7 +19599,7 @@ async function doSaveProject(tutorialMeta){
       opacity:l.opacity, visible:l.visible, color:l.color,
       kind:l.kind||'image', gradations:l.gradations,   // (v375) ruler guides
       ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,              // (v376) ruler endpoints
-      cx:l.cx, cy:l.cy, spacing:l.spacing,             // (v377) curve apex + mark spacing
+      cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape,  // (v377) curve apex + spacing; (v378) guide shape
     })),
     audioTracks: state.audioTracks.map(t=>({id:t.id, muted:t.muted, clips:t.clips.map(cid=>({...audioClips[cid]}))})),
     audioMarkers: state.audioMarkers.map(m=>({id:m.id, time:m.time})), // (v299)
@@ -19981,7 +20044,7 @@ async function loadProjectFromBlob(blob, filename){
         color:l.color||REF_COLORS[i%REF_COLORS.length],
         kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
         ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
-        cx:l.cx, cy:l.cy, spacing:l.spacing,                // (v377) curve
+        cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape, // (v377) curve; (v378) guide shape
       });
     }
     for(const l of state.referenceLayers){
@@ -20670,7 +20733,7 @@ async function _restoreSnapshot(snap){
     color:l.color||REF_COLORS[i%REF_COLORS.length],
     kind:l.kind||'image', gradations:l.gradations??5,   // (v375) ruler guides
     ax:l.ax, ay:l.ay, bx:l.bx, by:l.by,                 // (v376) ruler endpoints
-    cx:l.cx, cy:l.cy, spacing:l.spacing,                // (v377) curve
+    cx:l.cx, cy:l.cy, spacing:l.spacing, shape:l.shape, // (v377) curve; (v378) guide shape
   }));
   for(const l of state.referenceLayers){
     const n=parseInt(String(l.id).replace('ref',''));
@@ -22880,7 +22943,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v377';
+const APP_VERSION='v378';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
