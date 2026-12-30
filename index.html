@@ -1443,6 +1443,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div id="mainMenuPanel" class="menu-panel">
         <button id="btnNewProject">✨ New Project</button>
         <button id="btnSaveProject">💾 Save Project</button>
+        <button id="btnSendTeacher" title="Upload your project file (and your latest exported video) straight to your teacher's Google Drive.">📤 Send to my teacher</button>
         <button id="btnLoadProject">📂 Load Project</button>
         <input type="file" id="loadInput" accept=".smz" style="display:none">
         <div class="submenu-wrap" style="position:relative;">
@@ -2787,8 +2788,51 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     </div>
     <div class="modal-actions">
       <button id="btnExportCancel">Cancel</button>
+      <button id="btnExportSend" style="display:none;">📤 Send to teacher</button>
       <button id="btnExportGo" class="primary">Export</button>
     </div>
+  </div>
+</div>
+
+<!-- (v382) Send to my teacher — uploads the project file + exported video to the teacher's
+     Google Drive via their Classroom Inbox Apps Script (github.com/evandevon/classroom_inbox).
+     Mirrors cutout-animator/PagePal; reuses the shared pagepal.settings connection. -->
+<div class="modal-bg" id="sendModal">
+  <div class="modal">
+    <h2 style="display:flex;align-items:center;gap:8px;">📤 Send to my teacher
+      <button id="btnSendClose" title="Close" style="margin-left:auto;font-size:14px;padding:3px 9px;">✕</button></h2>
+
+    <div id="sendConnect" style="display:none;margin-top:6px;">
+      <p style="font-size:13px;color:var(--text);line-height:1.5;"><b>First, connect this device to your teacher's Classroom Inbox.</b> You only need to do this once.</p>
+      <label class="primary" id="sendQrLab" style="display:block;text-align:center;padding:9px;border-radius:5px;cursor:pointer;margin:10px 0;">📷 Take a photo of the class QR code
+        <input type="file" id="sendQr" accept="image/*" capture="environment" style="display:none"></label>
+      <form id="sendPasteForm" style="display:flex;gap:6px;">
+        <input id="sendPaste" placeholder="…or paste the class link here" autocomplete="off" style="flex:1;min-width:0;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 9px;border-radius:5px;font-size:13px;">
+        <button class="primary">Connect</button></form>
+      <p id="sendConnectMsg" style="display:none;color:#f90;font-size:12px;margin-top:8px;line-height:1.4;"></p>
+    </div>
+
+    <form id="sendForm" style="display:none;margin-top:6px;">
+      <label style="display:block;font-size:12px;color:var(--muted2);margin-bottom:10px;">Your name (and your partners' names)
+        <input id="sendStudent" maxlength="80" autocomplete="off" placeholder="e.g. Mia and Leo" style="display:block;width:100%;margin-top:3px;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 9px;border-radius:5px;font-size:13px;"></label>
+      <label style="display:block;font-size:12px;color:var(--muted2);margin-bottom:10px;">Name of your animation
+        <input id="sendTitle" maxlength="60" autocomplete="off" style="display:block;width:100%;margin-top:3px;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 9px;border-radius:5px;font-size:13px;"></label>
+      <label style="display:block;font-size:12px;color:var(--muted2);margin-bottom:12px;">Your class
+        <select id="sendClass" style="display:block;width:100%;margin-top:3px;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 9px;border-radius:5px;font-size:13px;"></select></label>
+      <div style="border-top:1px solid var(--border);padding-top:10px;">
+        <div style="font-size:12px;color:var(--muted2);margin-bottom:6px;">What to send:</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);margin-bottom:7px;cursor:pointer;">
+          <input type="checkbox" id="sendVideo" style="accent-color:var(--accent2);"><span id="sendVideoLabel">My exported video</span></label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer;">
+          <input type="checkbox" id="sendProject" checked style="accent-color:var(--accent2);"><span>My project file, so my teacher can open and fix it</span></label>
+      </div>
+      <p id="sendMsg" style="display:none;color:#f90;font-size:12px;margin-top:10px;line-height:1.4;"></p>
+      <p id="sendHint" style="font-size:11px;color:var(--muted2);margin-top:8px;line-height:1.4;"></p>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button type="button" id="sendOther" style="font-size:11px;">Connect to another class</button>
+        <button id="sendGoBtn" class="primary">📤 Send</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -19590,11 +19634,9 @@ overlayLayer.addEventListener('click',e=>{
 // ══════════════════════════════════════════════════
 //  SAVE / LOAD PROJECT
 // ══════════════════════════════════════════════════
-async function doSaveProject(tutorialMeta){
-  const saveBtn=document.getElementById('btnSaveProject');
-  if(saveBtn.disabled)return;
-  saveBtn.disabled=true;
-  try{
+// (v382) Builds the project .smz zip and returns {blob, filename, name} WITHOUT saving it,
+// so both doSaveProject (download) and the "Send to my teacher" upload can reuse it.
+async function buildProjectBlob(tutorialMeta){
   const i=state.playhead;
   if(i>=0&&i<state.frames.length){
     commitOverlaysToFrame();
@@ -19779,6 +19821,15 @@ async function doSaveProject(tutorialMeta){
     {type:'blob',compression:'DEFLATE',compressionOptions:{level:6}},
     m=>setSaveProgress(60+m.percent*0.4,`Compressing… ${Math.round(m.percent)}%`)
   );
+  return {blob, filename, name};
+}
+
+async function doSaveProject(tutorialMeta){
+  const saveBtn=document.getElementById('btnSaveProject');
+  if(saveBtn.disabled)return;
+  saveBtn.disabled=true;
+  try{
+  const {blob, filename}=await buildProjectBlob(tutorialMeta);
   setSaveProgress(100,'Done!');
 
   // Use File System Access API for "Save As" dialogue if available (Chrome on HTTPS).
@@ -21061,6 +21112,7 @@ document.getElementById('btnExport').addEventListener('click',()=>{
   document.getElementById('exportFps').value=document.getElementById('fpsInput').value;
   updateExportDuration();document.getElementById('exportProgressWrap').style.display='none';
   setExportProgress(0,'Ready');document.getElementById('exportModal').classList.add('open');
+  document.getElementById('btnExportSend').style.display='none';   // (v382) reset the post-export Send button
   { const rn=document.getElementById('exportResNote'); if(rn){ rn.style.display='none'; rn.textContent=''; } }
   document.getElementById('exportRes').value='source'; _applyExportResPreset(); // fresh default each time
   _updateZipFmtLabel();
@@ -21080,6 +21132,174 @@ function _updateZipFmtLabel(){
                   : 'ZIP of PNGs + JPEGs';
 }
 document.getElementById('btnExportCancel').addEventListener('click',()=>document.getElementById('exportModal').classList.remove('open'));
+document.getElementById('btnExportSend').addEventListener('click',()=>{ document.getElementById('exportModal').classList.remove('open'); if(window._openSendToTeacher) window._openSendToTeacher(); });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SEND TO MY TEACHER (Classroom Inbox)
+   Uploads the project file (.smz) and/or the latest exported video straight to
+   the teacher's Google Drive via their Classroom Inbox Apps Script web app.
+   The window.Inbox transport below is kept in step with cutout-animator/inbox.js
+   and PagePal; it reuses the shared pagepal.settings connection (same GitHub
+   Pages origin as Classroom Inbox / PagePal / Cutout Animator), so a device that
+   has joined a class in any of those apps is already connected here too.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function(){
+  const KEY='pagepal.settings';
+  const isUrl=u=>/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(String(u||''));
+  const isScope=s=>/^(all|group:.{0,60}|class:c[0-9a-f]{8})$/.test(String(s||''));
+  const isClass=c=>!!(c&&/^c[0-9a-f]{8}$/.test(String(c.id))&&typeof c.name==='string'&&c.name);
+  const read=()=>{ try{ const s=JSON.parse(localStorage.getItem(KEY)); return s&&typeof s==='object'&&!Array.isArray(s)?s:{}; }catch(_){ return {}; } };
+  const write=ch=>{ try{ localStorage.setItem(KEY,JSON.stringify({...read(),...ch})); return true; }catch(_){ return false; } };
+  const mKey=m=>m.url+'\n'+m.scope, cKey=c=>c.url+'\n'+c.id;
+  function tidy(m){ if(!m||!isUrl(m.url)||typeof m.secret!=='string'||!m.secret||!isScope(m.scope)) return null;
+    return {url:m.url,secret:m.secret,scope:m.scope,label:String(m.label||'My class').slice(0,90),
+      classes:(Array.isArray(m.classes)?m.classes:[]).filter(isClass).slice(0,200).map(c=>({id:String(c.id),name:String(c.name).slice(0,100)})),
+      checked:Number(m.checked)||0,...(m.stale?{stale:true}:{})}; }
+  function memberships(s=read()){ const out=[]; for(const m of Array.isArray(s.memberships)?s.memberships:[]){ const t=tidy(m); if(t&&!out.some(x=>mKey(x)===mKey(t))) out.push(t); } return out; }
+  function classes(s=read()){ const out=[]; for(const m of memberships(s)){ if(m.stale) continue; for(const c of m.classes){ const k={url:m.url,secret:m.secret,id:c.id,name:c.name}; if(!out.some(x=>cKey(x)===cKey(k))) out.push(k); } } return out; }
+  async function post(url,body){ if(!isUrl(url)) return {ok:false,error:'bad-request'}; let r;
+    try{ r=await fetch(url,{method:'POST',body:JSON.stringify(body),credentials:'omit',referrerPolicy:'no-referrer'}); }catch(_){ return {ok:false,error:'network'}; }
+    try{ const d=await r.json(); return d&&typeof d==='object'?d:{ok:false,error:'bad-reply'}; }catch(_){ return {ok:false,error:'bad-reply'}; } }
+  async function refresh(force){ const s=read(),list=memberships(s),now=Date.now(),due=list.filter(m=>!m.stale&&(force||now-m.checked>60000)); if(!due.length) return;
+    const rs=await Promise.all(due.map(m=>post(m.url,{action:'classes',secret:m.secret,scope:m.scope}).catch(()=>null))); let changed=false;
+    const out=list.map(m=>{ const i=due.indexOf(m); if(i<0) return m; const r=rs[i];
+      if(r&&r.ok&&Array.isArray(r.classes)){ changed=true; return tidy({...m,classes:r.classes,label:r.label||m.label,checked:now,stale:false}); }
+      if(r&&r.error==='wrong-code'){ changed=true; return {...m,stale:true}; } return m; });
+    if(changed) write({memberships:out}); }
+  function deviceId(){ const s=read(); if(typeof s.deviceId==='string'&&/^[\w-]{8,64}$/.test(s.deviceId)) return s.deviceId;
+    const id='fbf-'+(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)); write({deviceId:id}); return id; }
+  function decode(code){ try{ const b=String(code).replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((String(code).length+3)%4),bin=atob(b),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0))));
+      if(!o||!isUrl(o.u)) return null; const name=String(o.n||'my teacher').slice(0,80); if(o.j) return {name,url:String(o.u),join:String(o.j),expires:Number(o.x)||0}; if(o.k) return {name,url:String(o.u),secret:String(o.k)}; return null; }catch(_){ return null; } }
+  function codeFrom(text){ const raw=String(text||'').trim(); for(const m of raw.match(/https?:\/\/[^\s<>"']+/gi)||[]){ try{ const c=new URL(m.replace(/[).,;!?]+$/,'')).searchParams.get('teacher'); if(c) return c; }catch(_){} } return /^[\w-]{20,}$/.test(raw)?raw:null; }
+  async function connect(text){ const code=codeFrom(text),t=code?decode(code):null;
+    if(!t) return {ok:false,why:"That isn't a class QR code or link. Use one from your teacher's Classroom Inbox sheet."};
+    if(t.secret){ if(!saveMembership({url:t.url,secret:t.secret,scope:'all',label:t.name,classes:[]})) return {ok:false,why:noSave}; await refresh(true); return {ok:true,name:t.name}; }
+    if(t.expires&&Date.now()>t.expires) return {ok:false,why:'That class QR code has expired. Ask your teacher for a new one.'};
+    const r=await post(t.url,{action:'join',join:t.join});
+    if(!r.ok||!r.key||!r.scope) return {ok:false,why:r.error==='expired-join'?'That class QR code has expired. Ask your teacher for a new one.':why(r.ok?'bad-reply':r.error)};
+    if(!saveMembership({url:t.url,secret:String(r.key),scope:String(r.scope),label:String(r.label||t.name),classes:Array.isArray(r.classes)?r.classes:[]})) return {ok:false,why:noSave};
+    return {ok:true,name:String(r.label||t.name)}; }
+  const noSave="This device won't let the page save the connection. If Private Browsing is on, turn it off and try again.";
+  function saveMembership(m){ const t=tidy({...m,checked:Date.now(),stale:false}); if(!t) return false; const s=read();
+    const list=memberships(s).map(x=>x.url===t.url?{...x,secret:t.secret,stale:undefined}:x).map(tidy); const i=list.findIndex(x=>mKey(x)===mKey(t)); if(i>=0) list[i]=t; else list.push(t);
+    const only=t.classes.length===1?cKey({url:t.url,id:t.classes[0].id}):s.lastClass||''; return write({memberships:list,lastClass:only}); }
+  async function dropInfo(c){ const r=await post(c.url,{action:'drop-info',secret:c.secret}); return r.ok&&r.kinds?{ok:true,info:r}:{ok:false,error:r.error||'bad-reply'}; }
+  const b64=blob=>new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).replace(/^data:[^,]*,/,'')); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); });
+  async function send(c,student,name,blob){ const r=await post(c.url,{action:'submit',tool:'file-drop',secret:c.secret,student,classId:c.id,className:c.name,
+      file:{name,base64:await b64(blob)},device:deviceId(),sentAt:new Date().toISOString(),from:'frame-by-frame'});
+    if(r.error==='wrong-code'){ const s=read(); write({memberships:(s.memberships||[]).map(m=>m&&m.url===c.url?{...m,stale:true}:m)}); } return r; }
+  const WHY={'wrong-code':"Your teacher's class QR code has changed. Connect again with the new one.",'expired-join':'That class QR code has expired. Ask your teacher for a new one.',
+    busy:"Your teacher's inbox is very busy right now. Wait a minute and try again.",'too-big':'That was too big to send. Make the video again at a smaller size.',
+    network:"Couldn't reach your teacher's inbox. Check the Wi-Fi and try again.",'bad-reply':"Your teacher's inbox didn't answer properly. Tell your teacher.",
+    'bad-request':"Your teacher's Classroom Inbox needs a quick update before it can take files. Tell your teacher.",server:"Your teacher's inbox had a problem. Tell your teacher.",
+    paused:"Your teacher's inbox is turned off right now. Tell your teacher.",'code-full':'That class QR code has been used by as many devices as it allows. Ask your teacher for a new one.',
+    limit:"Your teacher's inbox has reached today's limit. Try again tomorrow, or tell your teacher.",'no-class':"That class isn't in your teacher's inbox any more. Choose your class again."};
+  const why=e=>WHY[e]||WHY.server;
+  let jsQR=null; const loadQR=()=>window.jsQR?Promise.resolve(window.jsQR):(jsQR=jsQR||new Promise((res,rej)=>{ const s=document.createElement('script'); s.src='/classroom_inbox/lib/jsQR.js'; s.onload=()=>res(window.jsQR); s.onerror=()=>{ jsQR=null; rej(new Error('qr')); }; document.head.append(s); }));
+  async function qrFromPhoto(file){ const url=URL.createObjectURL(file); try{ const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+      const cv=L=>{ const k=Math.min(1,L/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas'); c.width=Math.max(1,Math.round(img.naturalWidth*k)); c.height=Math.max(1,Math.round(img.naturalHeight*k)); c.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,c.width,c.height); return c; };
+      if('BarcodeDetector' in window){ try{ const f=await new window.BarcodeDetector({formats:['qr_code']}).detect(cv(2000)); if(f.length) return f[0].rawValue; }catch(_){} }
+      const rd=await loadQR(); for(const L of [1600,1000,2400]){ const c=cv(L),d=c.getContext('2d').getImageData(0,0,c.width,c.height),q=rd(d.data,d.width,d.height,{inversionAttempts:'attemptBoth'}); if(q&&q.data) return q.data; } return null; }
+    finally{ URL.revokeObjectURL(url); } }
+  window.Inbox={classes,refresh,connect,dropInfo,send,why,qrFromPhoto,cKey,lastClass:()=>read().lastClass||'',setLastClass:k=>write({lastClass:k}),connected:()=>memberships().some(m=>!m.stale)};
+})();
+
+/* ---------- Send dialog UI ---------- */
+(function(){
+  const g=id=>document.getElementById(id);
+  const MBs=n=>(n/1048576).toFixed(n<10*1048576?1:0)+' MB';
+  const unnamed=t=>!t||!t.trim()||/^untitled/i.test(t.trim());
+  function sendShow(which){ g('sendConnect').style.display=which==='connect'?'':'none'; g('sendForm').style.display=which==='form'?'':'none'; }
+  function sendWarn(t){ g('sendMsg').textContent=t||''; g('sendMsg').style.display=t?'':'none'; }
+  function closeSend(){ g('sendModal').classList.remove('open'); }
+
+  function openSend(){
+    g('sendModal').classList.add('open'); sendWarn(''); g('sendConnectMsg').style.display='none';
+    if(!window.Inbox.connected()){ sendShow('connect'); return; }
+    sendShow('form');
+    try{ g('sendStudent').value=localStorage.getItem('fbf.student')||''; }catch(_){ }
+    const pn=(g('projectName').value||'').trim(); g('sendTitle').value=unnamed(pn)?'':pn;
+    const v=_lastVideoExport;
+    g('sendVideo').checked=!!v; g('sendVideo').disabled=!v;
+    g('sendVideoLabel').textContent=v?('My exported video ('+v.name+')'):'My exported video — none yet; tap ▶ Export Movie first';
+    g('sendVideoLabel').style.opacity=v?'1':'.55';
+    g('sendProject').checked=true;
+    g('sendHint').textContent=v?'':'Tip: export a movie first if you want to send the video too.';
+    const fill=()=>{ const cs=window.Inbox.classes(),sel=g('sendClass'),last=window.Inbox.lastClass(); sel.innerHTML='';
+      if(cs.length!==1){ const o=document.createElement('option'); o.value=''; o.textContent=cs.length?'Choose your class…':'No classes yet — ask your teacher'; sel.append(o); }
+      for(const c of cs){ const o=document.createElement('option'); o.value=window.Inbox.cKey(c); o.textContent=c.name; sel.append(o); } if(cs.some(c=>window.Inbox.cKey(c)===last)) sel.value=last; };
+    fill(); window.Inbox.refresh().then(fill).catch(()=>{});
+    setTimeout(()=>{ (!g('sendStudent').value?g('sendStudent'):!g('sendTitle').value?g('sendTitle'):g('sendClass')).focus(); },50);
+  }
+
+  async function sendGo(e){
+    e.preventDefault();
+    const student=g('sendStudent').value.trim().replace(/\s+/g,' '),title=g('sendTitle').value.trim();
+    const key=g('sendClass').value,c=window.Inbox.classes().find(x=>window.Inbox.cKey(x)===key);
+    const wantVideo=g('sendVideo').checked&&_lastVideoExport, wantProject=g('sendProject').checked;
+    if(!student){ sendWarn('Type your name first, so your teacher knows who made it.'); return g('sendStudent').focus(); }
+    if(unnamed(title)){ sendWarn('Give your animation a name.'); return g('sendTitle').focus(); }
+    if(!c){ sendWarn('Choose your class, so it goes to the right teacher.'); return g('sendClass').focus(); }
+    if(!wantVideo&&!wantProject){ sendWarn('Choose at least one thing to send — your video or your project file.'); return; }
+    sendWarn(''); try{ localStorage.setItem('fbf.student',student); }catch(_){ }
+    if((g('projectName').value||'').trim()!==title){ g('projectName').value=title; try{ g('projectName').dispatchEvent(new Event('change',{bubbles:true})); }catch(_){ } }
+    if(!navigator.onLine){ sendWarn("This device isn't connected to the internet. Connect to the Wi-Fi, then tap Send again. (You can still save to this device.)"); return; }
+    const btn=g('sendGoBtn'); btn.disabled=true; const setHint=t=>{ g('sendHint').textContent=t; };
+    setHint("Checking your teacher's inbox…");
+    try{
+      const info=await window.Inbox.dropInfo(c);
+      if(!info.ok){ sendWarn(window.Inbox.why(info.error)); return; }
+      const K=info.info.kinds||{}, vmb=K.video&&Number(K.video.mb)||0, pmb=K.project&&Number(K.project.mb)||0;
+      const base=(typeof getExportBasename==='function'?getExportBasename():'animation');
+      const files=[];
+      if(wantVideo){
+        if(!vmb){ sendWarn("Your teacher isn't taking videos in the inbox right now. Save it to your device instead, or tell your teacher."); return; }
+        if(_lastVideoExport.blob.size>vmb*1048576){ sendWarn(`Your video is ${MBs(_lastVideoExport.blob.size)}, more than the ${vmb} MB your teacher's inbox takes. Export it again at a smaller size or resolution, then send.`); return; }
+        files.push({name:_lastVideoExport.name, blob:_lastVideoExport.blob});
+      }
+      if(wantProject){
+        if(!pmb){ sendWarn("Your teacher isn't taking project files right now. Untick it to send just the video, or tell your teacher."); return; }
+        setHint('Packing your project…');
+        const p=await buildProjectBlob();
+        if(p.blob.size>pmb*1048576){ sendWarn(`Your project file is ${MBs(p.blob.size)}, more than the ${pmb} MB your teacher takes. Untick it to send just the video, or tell your teacher.`); return; }
+        files.push({name:base+'.smz', blob:p.blob});
+      }
+      const t0=Date.now(); let n=0;
+      const tick=setInterval(()=>{ const s=Math.round((Date.now()-t0)/1000); setHint(`${files.length>1?'File '+(n+1)+' of '+files.length+' · ':''}${MBs(files[n].blob.size)} · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}. Keep this page open.`); },500);
+      try{
+        for(;n<files.length;n++){ const r=await window.Inbox.send(c,student,files[n].name,files[n].blob);
+          if(!r.ok){ sendWarn(r.error==='refused'?(r.reason||"Your teacher's inbox didn't take this file."):window.Inbox.why(r.error)); return; } }
+      } finally{ clearInterval(tick); }
+      setHint(''); sendWarn(''); g('sendHint').textContent='✅ Sent to your teacher ('+c.name+')'+(files.length>1?' — '+files.length+' files':'')+'.';
+      setTimeout(closeSend,2200);
+    } finally{ btn.disabled=false; }
+  }
+
+  async function doConnect(text){
+    g('sendConnectMsg').style.display='none';
+    const prev=g('sendPaste').placeholder; g('sendConnectMsg').textContent='Connecting to your teacher…'; g('sendConnectMsg').style.color='var(--muted2)'; g('sendConnectMsg').style.display='';
+    const r=await window.Inbox.connect(text);
+    g('sendConnectMsg').style.color='#f90';
+    if(!r.ok){ g('sendConnectMsg').textContent=r.why; g('sendConnectMsg').style.display=''; return; }
+    g('sendConnectMsg').style.display='none'; openSend();
+  }
+
+  // wire up
+  g('btnSendTeacher').addEventListener('click',()=>{ document.getElementById('mainMenuPanel')?.classList.remove('open'); openSend(); });
+  g('btnSendClose').addEventListener('click',closeSend);
+  g('sendModal').addEventListener('click',e=>{ if(e.target===g('sendModal')) closeSend(); });
+  g('sendForm').addEventListener('submit',sendGo);
+  g('sendGoBtn').addEventListener('click',sendGo);
+  g('sendOther').addEventListener('click',()=>sendShow('connect'));
+  g('sendPasteForm').addEventListener('submit',e=>{ e.preventDefault(); const t=g('sendPaste').value; if(!t.trim()) return; g('sendPaste').value=''; doConnect(t); });
+  g('sendQr').addEventListener('change',async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
+    g('sendConnectMsg').textContent='Reading the QR code…'; g('sendConnectMsg').style.color='var(--muted2)'; g('sendConnectMsg').style.display='';
+    let t=null; try{ t=await window.Inbox.qrFromPhoto(f); }catch(_){ }
+    if(!t){ g('sendConnectMsg').style.color='#f90'; g('sendConnectMsg').textContent=navigator.onLine?"Couldn't find a QR code in that photo. Hold the device closer so the code fills most of the picture, and try again.":'Reading QR codes needs the internet the first time. Connect to the Wi-Fi and try again.'; return; }
+    doConnect(t); });
+  // expose so the export-done "Send" button can open it
+  window._openSendToTeacher=openSend;
+})();
 function getExportBasename(){
   const name=(document.getElementById('projectName').value.trim()||'Untitled').replace(/[^a-zA-Z0-9_\-]/g,'_');
   const now=new Date();
@@ -21132,6 +21352,11 @@ document.getElementById('btnExportGo').addEventListener('click',async()=>{
     if(fmt==='mp4' && _exportAudioNote){
       // (v333) Don't auto-close: the video saved, but without its sound — say why.
       setExportProgress(100,'⚠ Saved, but WITHOUT sound — '+_exportAudioNote+'. Try exporting in Chrome or Edge on a computer.');
+      if(_lastVideoExport) document.getElementById('btnExportSend').style.display='';   // (v382)
+    } else if(fmt==='mp4' && _lastVideoExport){
+      // (v382) Video saved to the device — also offer to send it straight to the teacher. Stay open.
+      setExportProgress(100,'Done! Saved to this device. You can also 📤 Send it to your teacher.');
+      document.getElementById('btnExportSend').style.display='';
     } else {
       setExportProgress(100,'Done! Downloading…');
       setTimeout(()=>{document.getElementById('exportModal').classList.remove('open');document.getElementById('exportProgressWrap').style.display='none';},1800);
@@ -21227,6 +21452,7 @@ new MutationObserver(_applyLiveViewLocks).observe(document.body, {attributes:tru
 setTimeout(_applyLiveViewLocks, 0);
 
 let _exportBurnName='';
+let _lastVideoExport=null;   // (v382) {blob,name} of the most recently exported video, for "Send to my teacher"
 function _burnProjectName(ctx, W, H){
   const name=_exportBurnName; if(!name) return;
   ctx.save();
@@ -21515,7 +21741,8 @@ async function _exportMP4WebCodecs(filename, exportFrames, exportIndices, deflic
   encoder.close();
   muxer.finalize();
   const {buffer} = muxer.target;
-  await saveBlobAs(new Blob([buffer],{type:'video/mp4'}), filename, {'video/mp4':['.mp4']});
+  _lastVideoExport={blob:new Blob([buffer],{type:'video/mp4'}), name:filename};   // (v382) keep for "Send to my teacher"
+  await saveBlobAs(_lastVideoExport.blob, filename, {'video/mp4':['.mp4']});
   logSessionEvent('export-mp4', 'Exported MP4', 'Exported MP4 ({n} times)');
 }
 
@@ -21587,7 +21814,8 @@ async function _exportMP4Legacy(filename, exportFrames, exportIndices, deflicker
   rec.ondataavailable = e=>{ if(e.data.size) chunks.push(e.data); };
   const done = new Promise(res=>rec.onstop=async()=>{
     const _accept = mime.startsWith('video/mp4') ? {'video/mp4':['.mp4']} : {'video/webm':['.webm']};
-    await saveBlobAs(new Blob(chunks,{type:mime}),actualFilename,_accept);
+    _lastVideoExport={blob:new Blob(chunks,{type:mime}), name:actualFilename};   // (v382) keep for "Send to my teacher"
+    await saveBlobAs(_lastVideoExport.blob,actualFilename,_accept);
     logSessionEvent('export-mp4', 'Exported video', 'Exported video ({n} times)');
     res();
   });
@@ -23037,7 +23265,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v381';
+const APP_VERSION='v382';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
