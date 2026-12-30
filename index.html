@@ -1611,6 +1611,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <button id="btnDrawPen">✏️ Pen</button>
           <div id="penControls" style="display:none;flex-direction:column;gap:4px;">
           <div class="draw-panel-row">
+            <label title="Brush style — changes how the pen lays down ink">Brush</label>
+            <select id="penStyle" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
+              <option value="pen" selected>Pen — solid</option>
+              <option value="marker">Marker — bold, slightly see-through</option>
+              <option value="highlighter">Highlighter — wide &amp; transparent</option>
+              <option value="pencil">Pencil — soft, sketchy</option>
+            </select>
+          </div>
+          <div class="draw-panel-row">
             <label>Size</label>
             <input type="range" id="penSize" min="2" max="120" value="8" style="flex:1;accent-color:var(--accent);">
             <span id="penSizeVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">8</span>
@@ -1654,6 +1663,60 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             </div>
           </div>
           </div>
+          </div>
+        </div>
+
+        <div class="section-subhead" style="margin-top:6px;">Fill</div>
+        <div class="tool-group">
+          <button id="btnDrawFill">🪣 Bucket Fill</button>
+          <div id="fillControls" style="display:none;flex-direction:column;gap:4px;">
+            <div class="draw-panel-row"><label>Col</label><input type="color" id="fillColor" value="#ffd23f"></div>
+            <div class="draw-panel-row">
+              <label title="How close in colour a neighbouring area must be to get filled. Higher spreads further across soft/anti-aliased edges.">Tolerance</label>
+              <input type="range" id="fillTolerance" min="0" max="100" value="24" style="flex:1;accent-color:var(--accent);">
+              <span id="fillToleranceVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">24</span>
+            </div>
+            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Tap inside an outline to flood-fill it on the ink layer.</div>
+          </div>
+        </div>
+
+        <div class="section-subhead" style="margin-top:6px;">Shapes</div>
+        <div class="tool-group">
+          <button id="btnDrawShape">⬠ Shapes &amp; Arrows</button>
+          <div id="shapeControls" style="display:none;flex-direction:column;gap:4px;">
+            <div class="draw-panel-row"><label>Type</label>
+              <select id="shapeType" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
+                <option value="line">Line</option>
+                <option value="arrow" selected>Arrow</option>
+                <option value="rect">Rectangle</option>
+                <option value="ellipse">Ellipse</option>
+              </select></div>
+            <div class="draw-panel-row"><label>Col</label><input type="color" id="shapeColor" value="#ff4747"></div>
+            <div class="draw-panel-row"><label>Width</label>
+              <input type="range" id="shapeWidth" min="1" max="60" value="6" style="flex:1;accent-color:var(--accent);">
+              <span id="shapeWidthVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">6</span></div>
+            <label class="draw-panel-row" style="gap:6px;cursor:pointer;"><input type="checkbox" id="shapeFill" style="accent-color:var(--accent2);"> <span style="font-size:11px;color:var(--text);">Fill rectangle / ellipse</span></label>
+            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Drag on the frame to draw. Nudge the dots, then ✓ to stamp it (or Enter). ✕ / Esc cancels.</div>
+          </div>
+        </div>
+
+        <div class="section-subhead" style="margin-top:6px;">Text</div>
+        <div class="tool-group">
+          <button id="btnDrawText">🅰 Text</button>
+          <div id="textControls" style="display:none;flex-direction:column;gap:4px;">
+            <div class="draw-panel-row"><label>Font</label>
+              <select id="textFont" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
+                <option value="Arial, Helvetica, sans-serif" selected>Sans</option>
+                <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic</option>
+                <option value="Georgia, 'Times New Roman', serif">Serif</option>
+                <option value="'Courier New', monospace">Typewriter</option>
+                <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
+              </select></div>
+            <div class="draw-panel-row"><label>Size</label>
+              <input type="range" id="textSize" min="8" max="240" value="48" style="flex:1;accent-color:var(--accent);">
+              <span id="textSizeVal" style="font-size:10px;color:var(--text);min-width:30px;text-align:right;">48</span></div>
+            <div class="draw-panel-row"><label>Col</label><input type="color" id="textColor" value="#ffffff"></div>
+            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Tap the frame, type your words, drag to move. ✓ stamps it (or Enter); ✕ / Esc cancels.</div>
           </div>
         </div>
 
@@ -2165,6 +2228,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <canvas id="glowPreviewCanvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none;"></canvas>
         <canvas id="drawCursorCanvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none;"></canvas>
         <div id="refLayerStage"></div>
+        <!-- (v383) Editing overlay for the Shapes/Arrows and Text tools: an SVG live-preview
+             plus draggable handles / a text box that stay adjustable until you commit (✓ / Enter),
+             at which point the result is rasterised onto the ink layer. pointer-events:none so a
+             NEW shape can still start on drawCanvas below; the handles/box opt back in. -->
+        <div id="drawEditStage" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none;z-index:40;overflow:visible;"></div>
         <!-- (v229) Offered after adjusting a GIF/video-sequence overlay's size or
              position — lets that adjustment sync to every other frame of the same
              sequence in one step, rather than repeating it by hand per frame. Only ever
@@ -5519,6 +5587,7 @@ const glowPreviewCtx    = glowPreviewCanvas.getContext('2d');
 var _lastDrawCursorEvt=null; // (v349) so the Time-Clone preview can redraw when its Brightness slider moves
 function showDrawCursor(e){
   if(!state.drawMode) return;
+  if(drawTool==='fill'||drawTool==='shape'||drawTool==='text'){ hideDrawCursor(); return; }  // (v383) these tools have their own affordances
   _lastDrawCursorEvt={clientX:e.clientX, clientY:e.clientY};
   const rect = _strokeRectCache || drawCanvas.getBoundingClientRect();
   drawCursorCanvas.width  = drawCanvas.width;
@@ -17320,6 +17389,17 @@ function setDrawTool(tool){
   document.getElementById('smudgeControls').style.display = tool==='smudge' ? 'flex' : 'none';
   document.getElementById('btnDrawGlow').classList.toggle('active', tool==='glow');
   document.getElementById('glowControls').style.display = tool==='glow' ? 'flex' : 'none';
+  // (v383) Fill / Shapes / Text tools
+  document.getElementById('btnDrawFill')?.classList.toggle('active', tool==='fill');
+  { const el=document.getElementById('fillControls'); if(el) el.style.display = tool==='fill' ? 'flex' : 'none'; }
+  document.getElementById('btnDrawShape')?.classList.toggle('active', tool==='shape');
+  { const el=document.getElementById('shapeControls'); if(el) el.style.display = tool==='shape' ? 'flex' : 'none'; }
+  document.getElementById('btnDrawText')?.classList.toggle('active', tool==='text');
+  { const el=document.getElementById('textControls'); if(el) el.style.display = tool==='text' ? 'flex' : 'none'; }
+  // Leaving Shapes/Text commits any in-progress edit (so it's never silently lost), then hides the overlay.
+  if(typeof _shapeCommit==='function' && tool!=='shape') _shapeCommit();
+  if(typeof _textCommit==='function'  && tool!=='text')  _textCommit();
+  if(tool!=='shape' && tool!=='text'){ const es=document.getElementById('drawEditStage'); if(es){ es.style.display='none'; es.innerHTML=''; } }
   // (v308) Time-Clone pen — the three source-selector buttons (Prev/Sample/Next) keep
   // their own highlighted state independent of drawTool now (see _updateFrameCloneSelectorUI),
   // so this only needs to toggle the separate Paint button's active state.
@@ -17372,6 +17452,9 @@ function _updateSpraySettingsVisibility(){
 
 document.getElementById('btnDrawPen').addEventListener('click',()=>{ setDrawTool(drawTool==='pen'?'none':'pen'); });
 document.getElementById('btnDrawEraser').addEventListener('click',()=>{ setDrawTool(drawTool==='eraser'?'none':'eraser'); });
+document.getElementById('btnDrawFill').addEventListener('click',()=>{ setDrawTool(drawTool==='fill'?'none':'fill'); });
+document.getElementById('btnDrawShape').addEventListener('click',()=>{ setDrawTool(drawTool==='shape'?'none':'shape'); });
+document.getElementById('btnDrawText').addEventListener('click',()=>{ setDrawTool(drawTool==='text'?'none':'text'); });
 
 // ── Copy / paste ink + paint layers (v371) ──
 // A persistent in-app buffer so a frame's drawing can be reused on another frame. The two
@@ -18474,13 +18557,23 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
   const col=isErase ? 'rgba(0,0,0,1)'
           : (_traceOn && _traceCurrentColour) ? _traceCurrentColour
           : document.getElementById('brushColor').value;
-  const softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
+  let softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
+  // (v383) Brush styles for the pen — tweak alpha / edge softness / line cap so the pen,
+  // marker, highlighter and pencil feel distinct. Alpha-based (consistent with the existing
+  // Opacity slider); no multiply, to avoid dark joints compounding along a stroke.
+  let styleAlpha=opacity, styleCap='round';
+  if(!isErase && drawTool==='pen'){
+    const st=document.getElementById('penStyle')?.value||'pen';
+    if(st==='marker'){ styleAlpha=opacity*0.82; }
+    else if(st==='highlighter'){ styleAlpha=Math.min(opacity,0.3); styleCap='square'; }
+    else if(st==='pencil'){ styleAlpha=opacity*0.8; softness=Math.max(softness,22); }
+  }
   const blurPx = (softness/100) * size * 0.3; // scales with brush size so the same % feels consistent at any size
   for(const ctx of targets){
     ctx.globalCompositeOperation=isErase?'destination-out':'source-over';
-    ctx.globalAlpha=isErase?1:opacity;
+    ctx.globalAlpha=isErase?1:styleAlpha;
     ctx.strokeStyle=col;ctx.fillStyle=col;
-    ctx.lineWidth=size;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.lineWidth=size;ctx.lineCap=isErase?'round':styleCap;ctx.lineJoin='round';
     ctx.filter = blurPx>0 ? `blur(${blurPx}px)` : 'none';
     if(dot){ctx.beginPath();ctx.arc(x1,y1,size/2,0,Math.PI*2);ctx.fill();}
     else{ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
@@ -18958,6 +19051,10 @@ function _snapshotDrawCanvases(){
 }
 drawCanvas.addEventListener('pointerdown',e=>{
   if(_sampleMode||!state.drawMode||drawTool==='stabilize')return; // (v289) Stabilize has its own pointer handlers below
+  // (v383) Fill / Text / Shapes have their own gesture handling and don't use the stroke engine.
+  if(drawTool==='fill'){ e.preventDefault(); const p=getDrawPos(e); _bucketFill(p[0],p[1]); return; }
+  if(drawTool==='text'){ e.preventDefault(); const p=getDrawPos(e); _textPlaceAt(p[0],p[1]); return; }
+  if(drawTool==='shape'){ e.preventDefault(); try{drawCanvas.setPointerCapture(e.pointerId);}catch(_){ } _strokeRectCache=drawCanvas.getBoundingClientRect(); const p=getDrawPos(e); _shapeBeginDrag(p[0],p[1]); return; }
   e.preventDefault();
   drawing=true;
   drawCanvas.setPointerCapture(e.pointerId);
@@ -18976,6 +19073,9 @@ drawCanvas.addEventListener('pointerdown',e=>{
   _drawDidPaint=true;
 });
 drawCanvas.addEventListener('pointermove',e=>{
+  // (v383) Shapes drag with their own flag (we never set `drawing`); fill/text don't drag here.
+  if(drawTool==='shape'){ if(_shapeDragging){ e.preventDefault(); const p=getDrawPos(e); _shapeUpdateDrag(p[0],p[1]); } return; }
+  if(drawTool==='fill'||drawTool==='text') return;
   if(_sampleMode||!drawing||!state.drawMode||drawTool==='stabilize')return;
   e.preventDefault();
   // Replay every coalesced sample so a momentary stall can't collapse the curve to a line.
@@ -19042,6 +19142,7 @@ function _finishDrawGesture(){
   if(state.drawMode) scheduleThumbUpdate();
 }
 drawCanvas.addEventListener('pointerup',e=>{
+  if(drawTool==='shape'){ if(_shapeDragging){ _shapeDragging=false; try{drawCanvas.releasePointerCapture(e.pointerId);}catch(_){ } _shapeEndDrag(); } return; }  // (v383)
   if(!drawing)return;
   drawing=false;
   try{ drawCanvas.releasePointerCapture(e.pointerId); }catch(_){}
@@ -19049,10 +19150,211 @@ drawCanvas.addEventListener('pointerup',e=>{
 });
 // pointercancel fires if the system steals the pointer (e.g. notification) — treat like pointerup
 drawCanvas.addEventListener('pointercancel',e=>{
+  if(drawTool==='shape'){ if(_shapeDragging){ _shapeDragging=false; _shapeEndDrag(); } return; }  // (v383)
   if(!drawing)return;
   drawing=false;
   _finishDrawGesture();
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   (v383) BUCKET FILL · SHAPES/ARROWS · TEXT
+   All three commit onto the ink layer (drawCtx) via the standard draw-undo
+   snapshot (recordUndo('draw') captures ink+paint BEFORE the change) and then
+   scheduleThumbUpdate() to re-bake the frame, exactly like a pen stroke.
+   ═══════════════════════════════════════════════════════════════════════════ */
+function _hexToRGBA(hex){ hex=String(hex||'#000').replace('#',''); if(hex.length===3) hex=hex.split('').map(c=>c+c).join(''); const n=parseInt(hex,16)||0; return [(n>>16)&255,(n>>8)&255,n&255,255]; }
+function _clientToCanvas(cx,cy){ const r=drawCanvas.getBoundingClientRect(); return [ (cx-r.left)*(drawCanvas.width/(r.width||1)), (cy-r.top)*(drawCanvas.height/(r.height||1)) ]; }
+
+/* ---- Bucket fill: scanline flood fill of the contiguous region at (sx,sy) ---- */
+function _bucketFill(sx,sy){
+  if(state.playhead<0){ return; }
+  const w=drawCanvas.width, h=drawCanvas.height; sx=Math.round(sx); sy=Math.round(sy);
+  if(sx<0||sy<0||sx>=w||sy>=h) return;
+  const img=drawCtx.getImageData(0,0,w,h), d=img.data;
+  const idx=(x,y)=>(y*w+x)*4;
+  const si=idx(sx,sy), tr=d[si],tg=d[si+1],tb=d[si+2],ta=d[si+3];
+  const [fr,fg,fb,fa]=_hexToRGBA(document.getElementById('fillColor').value);
+  const tolPct=parseInt(document.getElementById('fillTolerance')?.value||24);
+  const tol=tolPct/100*255, tol2=tol*tol*4;
+  if(Math.abs(tr-fr)<2&&Math.abs(tg-fg)<2&&Math.abs(tb-fb)<2&&Math.abs(ta-fa)<2) return; // already that colour
+  const match=i=>{ const a=d[i]-tr,b=d[i+1]-tg,c=d[i+2]-tb,e=d[i+3]-ta; return (a*a+b*b+c*c+e*e)<=tol2; };
+  const seen=new Uint8Array(w*h), stack=[sx,sy];
+  recordUndo('draw');
+  while(stack.length){
+    const y=stack.pop(), x=stack.pop();
+    if(seen[y*w+x]) continue;
+    let xl=x; while(xl>0 && !seen[y*w+xl-1] && match(idx(xl-1,y))) xl--;
+    let spanUp=false, spanDown=false;
+    for(let xx=xl; xx<w && !seen[y*w+xx] && match(idx(xx,y)); xx++){
+      const ii=idx(xx,y); d[ii]=fr; d[ii+1]=fg; d[ii+2]=fb; d[ii+3]=fa; seen[y*w+xx]=1;
+      if(y>0){ const up = !seen[(y-1)*w+xx] && match(idx(xx,y-1)); if(up&&!spanUp){ stack.push(xx,y-1); spanUp=true; } else if(!up){ spanUp=false; } }
+      if(y<h-1){ const dn = !seen[(y+1)*w+xx] && match(idx(xx,y+1)); if(dn&&!spanDown){ stack.push(xx,y+1); spanDown=true; } else if(!dn){ spanDown=false; } }
+    }
+  }
+  drawCtx.putImageData(img,0,0);
+  scheduleThumbUpdate();
+}
+
+/* ---- Shapes / arrows: editable until committed ---- */
+let _shapeDragging=false;
+let _editShape=null;   // {type,x1,y1,x2,y2,color,width,fill} in canvas px
+function _shapeParams(){ return {
+  type:document.getElementById('shapeType').value,
+  color:document.getElementById('shapeColor').value,
+  width:parseInt(document.getElementById('shapeWidth').value)||6,
+  fill:document.getElementById('shapeFill').checked }; }
+function _shapeBeginDrag(x,y){
+  _shapeCommit();                       // finish any previous editable shape first
+  _editShape={...(_shapeParams()), x1:x,y1:y,x2:x,y2:y};
+  _shapeDragging=true; _renderEditStage();
+}
+function _shapeUpdateDrag(x,y){ if(_editShape){ _editShape.x2=x; _editShape.y2=y; _renderEditStage(); } }
+function _shapeEndDrag(){ if(_editShape){ Object.assign(_editShape,_shapeParams()); _renderEditStage(); } }
+function _arrowHeadPts(s){
+  const a=Math.atan2(s.y2-s.y1,s.x2-s.x1), hl=Math.max(12,s.width*3.2), spread=0.5;
+  return [ [s.x2-hl*Math.cos(a-spread), s.y2-hl*Math.sin(a-spread)], [s.x2-hl*Math.cos(a+spread), s.y2-hl*Math.sin(a+spread)] ];
+}
+function _drawShapeToCtx(ctx,s){
+  ctx.save(); ctx.strokeStyle=s.color; ctx.fillStyle=s.color; ctx.lineWidth=s.width; ctx.lineCap='round'; ctx.lineJoin='round';
+  const x=Math.min(s.x1,s.x2),y=Math.min(s.y1,s.y2),w=Math.abs(s.x2-s.x1),h=Math.abs(s.y2-s.y1);
+  if(s.type==='line'||s.type==='arrow'){
+    ctx.beginPath(); ctx.moveTo(s.x1,s.y1); ctx.lineTo(s.x2,s.y2); ctx.stroke();
+    if(s.type==='arrow'){ const hp=_arrowHeadPts(s); ctx.beginPath(); ctx.moveTo(hp[0][0],hp[0][1]); ctx.lineTo(s.x2,s.y2); ctx.lineTo(hp[1][0],hp[1][1]); ctx.stroke(); }
+  } else if(s.type==='rect'){
+    if(s.fill){ ctx.fillRect(x,y,w,h); } else { ctx.strokeRect(x,y,w,h); }
+  } else if(s.type==='ellipse'){
+    ctx.beginPath(); ctx.ellipse(x+w/2,y+h/2,Math.max(1,w/2),Math.max(1,h/2),0,0,Math.PI*2); if(s.fill) ctx.fill(); else ctx.stroke();
+  }
+  ctx.restore();
+}
+function _shapeCommit(){ if(!_editShape) return; const s=_editShape; _editShape=null;
+  // ignore a zero-size accidental tap
+  if(Math.abs(s.x2-s.x1)>2 || Math.abs(s.y2-s.y1)>2){ recordUndo('draw'); _drawShapeToCtx(drawCtx,s); scheduleThumbUpdate(); }
+  _clearEditStage();
+}
+function _shapeCancel(){ _editShape=null; _clearEditStage(); }
+
+/* ---- Text: editable box until committed ---- */
+let _editText=null;   // {x,y,text,size,color,font, el, box}
+function _textParams(){ return {
+  size:parseInt(document.getElementById('textSize').value)||48,
+  color:document.getElementById('textColor').value,
+  font:document.getElementById('textFont').value }; }
+function _textPlaceAt(x,y){
+  _textCommit();
+  _editText={x,y,text:'', ...(_textParams())};
+  _renderEditStage();
+  setTimeout(()=>{ const ta=document.getElementById('_editTextArea'); if(ta){ ta.focus(); } },30);
+}
+function _wrapCanvasLines(ctx,text,maxW){
+  const out=[];
+  for(const raw of String(text).split('\n')){
+    if(!maxW||maxW<=0){ out.push(raw); continue; }
+    let line='';
+    for(const word of raw.split(/(\s+)/)){
+      if(ctx.measureText(line+word).width>maxW && line){ out.push(line.replace(/\s+$/,'')); line=word.replace(/^\s+/,''); }
+      else line+=word;
+    }
+    out.push(line);
+  }
+  return out;
+}
+function _textCommit(){ if(!_editText) return; const t=_editText;
+  const ta=document.getElementById('_editTextArea'); if(ta) t.text=ta.value;
+  _editText=null;
+  if(t.text && t.text.trim()){
+    recordUndo('draw');
+    drawCtx.save();
+    drawCtx.fillStyle=t.color; drawCtx.textBaseline='top'; drawCtx.font=`${t.size}px ${t.font}`;
+    const maxW=drawCanvas.width - t.x - 4;
+    const lines=_wrapCanvasLines(drawCtx,t.text,maxW);
+    const lh=t.size*1.25;
+    lines.forEach((ln,i)=>drawCtx.fillText(ln, t.x, t.y+i*lh));
+    drawCtx.restore();
+    scheduleThumbUpdate();
+  }
+  _clearEditStage();
+}
+function _textCancel(){ _editText=null; _clearEditStage(); }
+
+/* ---- Shared edit-stage renderer (SVG preview + handles + ✓/✕ toolbar) ---- */
+function _clearEditStage(){ const es=document.getElementById('drawEditStage'); if(es){ es.style.display='none'; es.innerHTML=''; } }
+function _pctX(x){ return (x/drawCanvas.width*100)+'%'; }
+function _pctY(y){ return (y/drawCanvas.height*100)+'%'; }
+function _mkToolbar(es, atx, aty, onOK, onCancel){
+  const bar=document.createElement('div');
+  bar.style.cssText=`position:absolute;left:${_pctX(atx)};top:${_pctY(aty)};display:flex;gap:6px;pointer-events:auto;z-index:3;`;
+  bar.style.transform='translate(-50%,-130%)';
+  const mk=(txt,bg,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt;
+    b.style.cssText=`width:30px;height:30px;border-radius:50%;border:none;font-size:15px;cursor:pointer;background:${bg};color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5);`;
+    b.addEventListener('pointerdown',e=>{e.stopPropagation();}); b.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); return b; };
+  bar.appendChild(mk('✓','#2ea043',onOK)); bar.appendChild(mk('✕','#b33',onCancel));
+  es.appendChild(bar);
+}
+function _renderEditStage(){
+  const es=document.getElementById('drawEditStage'); if(!es) return;
+  es.innerHTML=''; es.style.display='block';
+  const W=drawCanvas.width, H=drawCanvas.height;
+  if(_editShape){
+    const s=_editShape;
+    const svg=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;">`+_shapeSVG(s)+`</svg>`;
+    es.insertAdjacentHTML('beforeend', svg);
+    // endpoint / corner handles
+    const addKnob=(px,py,set)=>{ const k=document.createElement('div');
+      k.style.cssText=`position:absolute;left:${_pctX(px)};top:${_pctY(py)};width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;border:2px solid #2aa0ff;cursor:move;pointer-events:auto;z-index:2;box-shadow:0 1px 3px rgba(0,0,0,.5);`;
+      k.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); k.setPointerCapture(e.pointerId);
+        const mv=ev=>{ const [cx,cy]=_clientToCanvas(ev.clientX,ev.clientY); set(Math.max(0,Math.min(W,cx)),Math.max(0,Math.min(H,cy))); _renderEditStage(); };
+        const up=ev=>{ try{k.releasePointerCapture(e.pointerId);}catch(_){ } k.removeEventListener('pointermove',mv); k.removeEventListener('pointerup',up); };
+        k.addEventListener('pointermove',mv); k.addEventListener('pointerup',up); });
+      es.appendChild(k); };
+    addKnob(s.x1,s.y1,(x,y)=>{s.x1=x;s.y1=y;});
+    addKnob(s.x2,s.y2,(x,y)=>{s.x2=x;s.y2=y;});
+    _mkToolbar(es, (s.x1+s.x2)/2, Math.min(s.y1,s.y2), _shapeCommit, _shapeCancel);
+  } else if(_editText){
+    const t=_editText;
+    const r=drawCanvas.getBoundingClientRect();
+    const scale=(r.width||1)/W;                        // canvas px → screen px
+    const ta=document.createElement('textarea'); ta.id='_editTextArea'; ta.value=t.text; ta.rows=1; ta.placeholder='Type…';
+    ta.style.cssText=`position:absolute;left:${_pctX(t.x)};top:${_pctY(t.y)};min-width:60px;max-width:${(W-t.x)*scale}px;`+
+      `background:rgba(0,0,0,.12);border:1px dashed #2aa0ff;outline:none;resize:none;overflow:hidden;white-space:pre;`+
+      `color:${t.color};font-family:${t.font};font-size:${t.size*scale}px;line-height:1.25;padding:0;margin:0;pointer-events:auto;z-index:2;`;
+    const autoSize=()=>{ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; ta.style.width='auto'; ta.style.width=Math.min((W-t.x)*scale, ta.scrollWidth+4)+'px'; };
+    ta.addEventListener('input',()=>{ t.text=ta.value; autoSize(); });
+    ta.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Escape'){ e.preventDefault(); _textCancel(); } else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); _textCommit(); } });
+    ta.addEventListener('pointerdown',e=>e.stopPropagation());
+    es.appendChild(ta); autoSize();
+    // move handle (drag the whole text box)
+    const mh=document.createElement('div');
+    mh.title='Drag to move'; mh.textContent='✥';
+    mh.style.cssText=`position:absolute;left:${_pctX(t.x)};top:${_pctY(t.y)};transform:translate(-100%,-2px);width:22px;height:22px;display:flex;align-items:center;justify-content:center;background:#2aa0ff;color:#fff;border-radius:4px;cursor:move;pointer-events:auto;z-index:3;font-size:13px;`;
+    mh.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); mh.setPointerCapture(e.pointerId);
+      const start=_clientToCanvas(e.clientX,e.clientY), ox=t.x-start[0], oy=t.y-start[1];
+      const mv=ev=>{ const [cx,cy]=_clientToCanvas(ev.clientX,ev.clientY); t.x=Math.max(0,Math.min(W-10,cx+ox)); t.y=Math.max(0,Math.min(H-10,cy+oy)); _renderEditStage(); };
+      const up=()=>{ try{mh.releasePointerCapture(e.pointerId);}catch(_){ } mh.removeEventListener('pointermove',mv); mh.removeEventListener('pointerup',up); };
+      mh.addEventListener('pointermove',mv); mh.addEventListener('pointerup',up); });
+    es.appendChild(mh);
+    _mkToolbar(es, t.x, t.y, _textCommit, _textCancel);
+  }
+}
+function _shapeSVG(s){
+  const col=s.color, w=s.width, x=Math.min(s.x1,s.x2),y=Math.min(s.y1,s.y2),ww=Math.abs(s.x2-s.x1),hh=Math.abs(s.y2-s.y1);
+  const stroke=`stroke="${col}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+  if(s.type==='line') return `<line x1="${s.x1}" y1="${s.y1}" x2="${s.x2}" y2="${s.y2}" ${stroke}/>`;
+  if(s.type==='arrow'){ const hp=_arrowHeadPts(s); return `<line x1="${s.x1}" y1="${s.y1}" x2="${s.x2}" y2="${s.y2}" ${stroke}/>`+
+    `<polyline points="${hp[0][0]},${hp[0][1]} ${s.x2},${s.y2} ${hp[1][0]},${hp[1][1]}" ${stroke}/>`; }
+  if(s.type==='rect') return `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" ${s.fill?`fill="${col}" stroke="none"`:stroke}/>`;
+  if(s.type==='ellipse') return `<ellipse cx="${x+ww/2}" cy="${y+hh/2}" rx="${Math.max(1,ww/2)}" ry="${Math.max(1,hh/2)}" ${s.fill?`fill="${col}" stroke="none"`:stroke}/>`;
+  return '';
+}
+// Live-update the active edit when its controls change
+['shapeType','shapeColor','shapeWidth','shapeFill'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editShape){ Object.assign(_editShape,_shapeParams()); _renderEditStage(); } }); });
+['textColor','textFont','textSize'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editText){ Object.assign(_editText,_textParams()); const ta=document.getElementById('_editTextArea'); if(ta) _editText.text=ta.value; _renderEditStage(); setTimeout(()=>{ const t2=document.getElementById('_editTextArea'); if(t2) t2.focus(); },20);} }); });
+// Keyboard: Enter commits a shape, Escape cancels either (capture phase so it beats app shortcuts)
+window.addEventListener('keydown',e=>{
+  if(drawTool==='shape'&&_editShape){ if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); _shapeCommit(); } else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); _shapeCancel(); } }
+}, true);
+// slider value labels for the new tools
+[['fillTolerance','fillToleranceVal'],['shapeWidth','shapeWidthVal'],['textSize','textSizeVal']].forEach(([sl,v])=>{ const s=document.getElementById(sl),o=document.getElementById(v); if(s&&o) s.addEventListener('input',()=>o.textContent=s.value); });
 let thumbUpdatePending=false;
 let _thumbBakeRunning=false;      // (v273) true only while saveCurrentFrame's own async work is actually executing
 let _thumbUpdateNeededAgain=false; // set when an edit arrives while a bake is already running
@@ -23265,7 +23567,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v382';
+const APP_VERSION='v383';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
