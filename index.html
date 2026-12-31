@@ -19222,33 +19222,54 @@ function _hexToRGBA(hex){ hex=String(hex||'#000').replace('#',''); if(hex.length
 function _clientToCanvas(cx,cy){ const r=drawCanvas.getBoundingClientRect(); return [ (cx-r.left)*(drawCanvas.width/(r.width||1)), (cy-r.top)*(drawCanvas.height/(r.height||1)) ]; }
 
 /* ---- Bucket fill: scanline flood fill of the contiguous region at (sx,sy) ---- */
+// (v387) True morphological dilation by r px (separable max filter, square element). Unlike a
+// blur+threshold, this works on sparse/thin masks — essential for closing gappy chalk outlines.
+function _dilateMask(mask, w, h, r){
+  const tmp=new Uint8Array(w*h), out=new Uint8Array(w*h);
+  for(let y=0;y<h;y++){ const row=y*w;
+    for(let x=0;x<w;x++){ const x0=x>r?x-r:0, x1=x+r<w?x+r:w-1; let on=0;
+      for(let xx=x0;xx<=x1;xx++){ if(mask[row+xx]){ on=1; break; } } tmp[row+x]=on; } }
+  for(let x=0;x<w;x++){
+    for(let y=0;y<h;y++){ const y0=y>r?y-r:0, y1=y+r<h?y+r:h-1; let on=0;
+      for(let yy=y0;yy<=y1;yy++){ if(tmp[yy*w+x]){ on=1; break; } } out[y*w+x]=on; } }
+  return out;
+}
+const _FILL_GAP_R=6;   // px of gap the smart fill bridges — seals crayon & usable-width chalk outlines
+// Smart flood fill: seals the grain gaps in textured (crayon/chalk) outlines so the fill can't
+// leak through them, while leaving the outline's own texture intact. Works like this:
+//   match   = pixels of the clicked colour (the fillable area, incl. the grain holes)
+//   barrier = everything else (the outline) → dilate it by r to close the grain gaps
+//   flood the still-open inside, then grow that region back by r up to the real outline.
 function _bucketFill(sx,sy){
-  if(state.playhead<0){ return; }
-  const w=drawCanvas.width, h=drawCanvas.height; sx=Math.round(sx); sy=Math.round(sy);
+  if(state.playhead<0) return;
+  const w=drawCanvas.width, h=drawCanvas.height, N=w*h; sx=Math.round(sx); sy=Math.round(sy);
   if(sx<0||sy<0||sx>=w||sy>=h) return;
   const img=drawCtx.getImageData(0,0,w,h), d=img.data;
-  const idx=(x,y)=>(y*w+x)*4;
-  const si=idx(sx,sy), tr=d[si],tg=d[si+1],tb=d[si+2],ta=d[si+3];
+  const si=(sy*w+sx)*4, tr=d[si],tg=d[si+1],tb=d[si+2],ta=d[si+3];
   const [fr,fg,fb,fa]=_hexToRGBA(document.getElementById('fillColor').value);
-  const tolPct=parseInt(document.getElementById('fillTolerance')?.value||24);
-  const tol=tolPct/100*255, tol2=tol*tol*4;
   if(Math.abs(tr-fr)<2&&Math.abs(tg-fg)<2&&Math.abs(tb-fb)<2&&Math.abs(ta-fa)<2) return; // already that colour
-  const match=i=>{ const a=d[i]-tr,b=d[i+1]-tg,c=d[i+2]-tb,e=d[i+3]-ta; return (a*a+b*b+c*c+e*e)<=tol2; };
-  const seen=new Uint8Array(w*h), stack=[sx,sy];
-  recordUndo('draw');
-  while(stack.length){
-    const y=stack.pop(), x=stack.pop();
-    if(seen[y*w+x]) continue;
-    let xl=x; while(xl>0 && !seen[y*w+xl-1] && match(idx(xl-1,y))) xl--;
-    let spanUp=false, spanDown=false;
-    for(let xx=xl; xx<w && !seen[y*w+xx] && match(idx(xx,y)); xx++){
-      const ii=idx(xx,y); d[ii]=fr; d[ii+1]=fg; d[ii+2]=fb; d[ii+3]=fa; seen[y*w+xx]=1;
-      if(y>0){ const up = !seen[(y-1)*w+xx] && match(idx(xx,y-1)); if(up&&!spanUp){ stack.push(xx,y-1); spanUp=true; } else if(!up){ spanUp=false; } }
-      if(y<h-1){ const dn = !seen[(y+1)*w+xx] && match(idx(xx,y+1)); if(dn&&!spanDown){ stack.push(xx,y+1); spanDown=true; } else if(!dn){ spanDown=false; } }
-    }
+  const tolPct=parseInt(document.getElementById('fillTolerance')?.value||24), tol=tolPct/100*255, tol2=tol*tol*4;
+  const match=new Uint8Array(N), barrier=new Uint8Array(N);
+  for(let p=0,i=0;p<N;p++,i+=4){ const a=d[i]-tr,b=d[i+1]-tg,c=d[i+2]-tb,e=d[i+3]-ta; const m=(a*a+b*b+c*c+e*e)<=tol2; match[p]=m?1:0; barrier[p]=m?0:1; }
+  const paint=(mask)=>{ recordUndo('draw'); for(let p=0,i=0;p<N;p++,i+=4){ if(mask[p]){ d[i]=fr;d[i+1]=fg;d[i+2]=fb;d[i+3]=fa; } } drawCtx.putImageData(img,0,0); scheduleThumbUpdate(); };
+  const flood=(mask)=>{ if(!mask[sy*w+sx]) return null; const res=new Uint8Array(N), st=[sx,sy];
+    while(st.length){ const y=st.pop(), x=st.pop(); let xl=x; while(xl>0 && !res[y*w+xl-1] && mask[y*w+xl-1]) xl--;
+      let su=false,sd=false;
+      for(let xx=xl; xx<w && !res[y*w+xx] && mask[y*w+xx]; xx++){ res[y*w+xx]=1;
+        if(y>0){ const u=!res[(y-1)*w+xx]&&mask[(y-1)*w+xx]; if(u&&!su){st.push(xx,y-1);su=true;} else if(!u) su=false; }
+        if(y<h-1){ const dn=!res[(y+1)*w+xx]&&mask[(y+1)*w+xx]; if(dn&&!sd){st.push(xx,y+1);sd=true;} else if(!dn) sd=false; }
+      } }
+    return res; };
+  // Seal gaps, flood the inside, then grow back to the outline.
+  const dBarrier=_dilateMask(barrier,w,h,_FILL_GAP_R);
+  const open=new Uint8Array(N); for(let p=0;p<N;p++) open[p]= (match[p] && !dBarrier[p])?1:0;
+  const core=flood(open);
+  if(!core){ // clicked within the sealed band — fall back to a plain fill so something still happens
+    const plain=flood(match); if(plain) paint(plain); return;
   }
-  drawCtx.putImageData(img,0,0);
-  scheduleThumbUpdate();
+  const dCore=_dilateMask(core,w,h,_FILL_GAP_R);
+  const out=new Uint8Array(N); for(let p=0;p<N;p++) out[p]= (dCore[p] && match[p])?1:0;
+  paint(out);
 }
 
 /* ---- Shapes / arrows: editable until committed ---- */
@@ -23649,7 +23670,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v386';
+const APP_VERSION='v387';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
