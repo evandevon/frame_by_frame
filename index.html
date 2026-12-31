@@ -428,6 +428,15 @@
   /* Circle cursor for draw/erase — actual circle drawn via JS, cursor hidden */
   body.drawMode   #drawCanvas { pointer-events:all; cursor:none; }
   body.eraserMode #drawCanvas { cursor:none; }
+  /* (v384) Fill / Shape / Text tools get a real visible cursor (they suppress the brush circle).
+     The data-URI bucket falls back to crosshair if the browser rejects it. */
+  body.fillTool  #drawCanvas { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg transform='rotate(-18 14 13)'%3E%3Cpath d='M8 8 L20 8 L18 20 Q18 22 16 22 L12 22 Q10 22 10 20 Z' fill='%23ffd23f' stroke='%23111' stroke-width='1.6'/%3E%3Cellipse cx='14' cy='8' rx='6' ry='2.2' fill='%23ffe9a6' stroke='%23111' stroke-width='1.6'/%3E%3C/g%3E%3Cpath d='M6 20 Q4 24 6 26 Q8 24 7 20 Z' fill='%234aa3ff' stroke='%23111' stroke-width='1'/%3E%3C/svg%3E") 6 25, crosshair !important; }
+  body.shapeTool #drawCanvas { cursor: crosshair !important; }
+  body.textTool  #drawCanvas { cursor: text !important; }
+  /* (v384) Shape-type toggle buttons (replace the dropdown) */
+  .shape-type-btn{ flex:1; min-width:0; padding:5px 0; background:var(--surface2); border:1px solid var(--border); color:var(--muted2); border-radius:5px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .shape-type-btn.active{ background:var(--accent); border-color:var(--accent); color:#000; }
+  .shape-type-btn svg{ display:block; }
   /* Thumbnail hover reveals empty (unticked) checkbox */
   .thumb:hover .thumb-check { display:flex; opacity:.5; background:transparent; border:1.5px solid rgba(255,255,255,.6); }
   .thumb:hover .thumb-check svg { display:none; } /* hide tick on hover-only */
@@ -1611,15 +1620,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <button id="btnDrawPen">✏️ Pen</button>
           <div id="penControls" style="display:none;flex-direction:column;gap:4px;">
           <div class="draw-panel-row">
-            <label title="Brush style — changes how the pen lays down ink">Brush</label>
-            <select id="penStyle" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
-              <option value="pen" selected>Pen — solid</option>
-              <option value="marker">Marker — bold, slightly see-through</option>
-              <option value="highlighter">Highlighter — wide &amp; transparent</option>
-              <option value="pencil">Pencil — soft, sketchy</option>
-            </select>
-          </div>
-          <div class="draw-panel-row">
             <label>Size</label>
             <input type="range" id="penSize" min="2" max="120" value="8" style="flex:1;accent-color:var(--accent);">
             <span id="penSizeVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">8</span>
@@ -1685,12 +1685,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <button id="btnDrawShape">⬠ Shapes &amp; Arrows</button>
           <div id="shapeControls" style="display:none;flex-direction:column;gap:4px;">
             <div class="draw-panel-row"><label>Type</label>
-              <select id="shapeType" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
-                <option value="line">Line</option>
-                <option value="arrow" selected>Arrow</option>
-                <option value="rect">Rectangle</option>
-                <option value="ellipse">Ellipse</option>
-              </select></div>
+              <div id="shapeTypeBtns" style="display:flex;gap:4px;flex:1;">
+                <button type="button" class="shape-type-btn" data-shape="line" title="Line"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="14" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                <button type="button" class="shape-type-btn active" data-shape="arrow" title="Arrow"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="13" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="8,3.5 13.5,3.5 13.5,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" class="shape-type-btn" data-shape="rect" title="Rectangle"><svg width="17" height="17" viewBox="0 0 17 17"><rect x="3" y="4.5" width="11" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+                <button type="button" class="shape-type-btn" data-shape="ellipse" title="Ellipse"><svg width="17" height="17" viewBox="0 0 17 17"><ellipse cx="8.5" cy="8.5" rx="6" ry="4.6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+              </div></div>
             <div class="draw-panel-row"><label>Col</label><input type="color" id="shapeColor" value="#ff4747"></div>
             <div class="draw-panel-row"><label>Width</label>
               <input type="range" id="shapeWidth" min="1" max="60" value="6" style="flex:1;accent-color:var(--accent);">
@@ -17396,6 +17396,9 @@ function setDrawTool(tool){
   { const el=document.getElementById('shapeControls'); if(el) el.style.display = tool==='shape' ? 'flex' : 'none'; }
   document.getElementById('btnDrawText')?.classList.toggle('active', tool==='text');
   { const el=document.getElementById('textControls'); if(el) el.style.display = tool==='text' ? 'flex' : 'none'; }
+  document.body.classList.toggle('fillTool',  tool==='fill');   // (v384) drive the visible cursors
+  document.body.classList.toggle('shapeTool', tool==='shape');
+  document.body.classList.toggle('textTool',  tool==='text');
   // Leaving Shapes/Text commits any in-progress edit (so it's never silently lost), then hides the overlay.
   if(typeof _shapeCommit==='function' && tool!=='shape') _shapeCommit();
   if(typeof _textCommit==='function'  && tool!=='text')  _textCommit();
@@ -18557,23 +18560,13 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
   const col=isErase ? 'rgba(0,0,0,1)'
           : (_traceOn && _traceCurrentColour) ? _traceCurrentColour
           : document.getElementById('brushColor').value;
-  let softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
-  // (v383) Brush styles for the pen — tweak alpha / edge softness / line cap so the pen,
-  // marker, highlighter and pencil feel distinct. Alpha-based (consistent with the existing
-  // Opacity slider); no multiply, to avoid dark joints compounding along a stroke.
-  let styleAlpha=opacity, styleCap='round';
-  if(!isErase && drawTool==='pen'){
-    const st=document.getElementById('penStyle')?.value||'pen';
-    if(st==='marker'){ styleAlpha=opacity*0.82; }
-    else if(st==='highlighter'){ styleAlpha=Math.min(opacity,0.3); styleCap='square'; }
-    else if(st==='pencil'){ styleAlpha=opacity*0.8; softness=Math.max(softness,22); }
-  }
+  const softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
   const blurPx = (softness/100) * size * 0.3; // scales with brush size so the same % feels consistent at any size
   for(const ctx of targets){
     ctx.globalCompositeOperation=isErase?'destination-out':'source-over';
-    ctx.globalAlpha=isErase?1:styleAlpha;
+    ctx.globalAlpha=isErase?1:opacity;
     ctx.strokeStyle=col;ctx.fillStyle=col;
-    ctx.lineWidth=size;ctx.lineCap=isErase?'round':styleCap;ctx.lineJoin='round';
+    ctx.lineWidth=size;ctx.lineCap='round';ctx.lineJoin='round';
     ctx.filter = blurPx>0 ? `blur(${blurPx}px)` : 'none';
     if(dot){ctx.beginPath();ctx.arc(x1,y1,size/2,0,Math.PI*2);ctx.fill();}
     else{ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
@@ -19198,8 +19191,9 @@ function _bucketFill(sx,sy){
 /* ---- Shapes / arrows: editable until committed ---- */
 let _shapeDragging=false;
 let _editShape=null;   // {type,x1,y1,x2,y2,color,width,fill} in canvas px
+let _shapeTypeVal='arrow';   // (v384) set by the icon toggle buttons
 function _shapeParams(){ return {
-  type:document.getElementById('shapeType').value,
+  type:_shapeTypeVal,
   color:document.getElementById('shapeColor').value,
   width:parseInt(document.getElementById('shapeWidth').value)||6,
   fill:document.getElementById('shapeFill').checked }; }
@@ -19281,10 +19275,11 @@ function _textCancel(){ _editText=null; _clearEditStage(); }
 function _clearEditStage(){ const es=document.getElementById('drawEditStage'); if(es){ es.style.display='none'; es.innerHTML=''; } }
 function _pctX(x){ return (x/drawCanvas.width*100)+'%'; }
 function _pctY(y){ return (y/drawCanvas.height*100)+'%'; }
-function _mkToolbar(es, atx, aty, onOK, onCancel){
+function _mkToolbar(es, atx, aty, onOK, onCancel, below){
   const bar=document.createElement('div');
-  bar.style.cssText=`position:absolute;left:${_pctX(atx)};top:${_pctY(aty)};display:flex;gap:6px;pointer-events:auto;z-index:3;`;
-  bar.style.transform='translate(-50%,-130%)';
+  bar.style.cssText=`position:absolute;left:${_pctX(atx)};top:${_pctY(aty)};display:flex;gap:6px;pointer-events:auto;z-index:4;`;
+  // sit just up-and-right of the anchor (the final-dragged corner), or below it if near the top edge
+  bar.style.transform = below ? 'translate(14px, 16px)' : 'translate(14px, calc(-100% - 16px))';
   const mk=(txt,bg,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt;
     b.style.cssText=`width:30px;height:30px;border-radius:50%;border:none;font-size:15px;cursor:pointer;background:${bg};color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5);`;
     b.addEventListener('pointerdown',e=>{e.stopPropagation();}); b.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); return b; };
@@ -19309,7 +19304,7 @@ function _renderEditStage(){
       es.appendChild(k); };
     addKnob(s.x1,s.y1,(x,y)=>{s.x1=x;s.y1=y;});
     addKnob(s.x2,s.y2,(x,y)=>{s.x2=x;s.y2=y;});
-    _mkToolbar(es, (s.x1+s.x2)/2, Math.min(s.y1,s.y2), _shapeCommit, _shapeCancel);
+    _mkToolbar(es, s.x2, s.y2, _shapeCommit, _shapeCancel, (s.y2 < drawCanvas.height*0.16));  // (v384) anchor to the final-dragged corner
   } else if(_editText){
     const t=_editText;
     const r=drawCanvas.getBoundingClientRect();
@@ -19333,7 +19328,7 @@ function _renderEditStage(){
       const up=()=>{ try{mh.releasePointerCapture(e.pointerId);}catch(_){ } mh.removeEventListener('pointermove',mv); mh.removeEventListener('pointerup',up); };
       mh.addEventListener('pointermove',mv); mh.addEventListener('pointerup',up); });
     es.appendChild(mh);
-    _mkToolbar(es, t.x, t.y, _textCommit, _textCancel);
+    _mkToolbar(es, t.x, t.y, _textCommit, _textCancel, (t.y < drawCanvas.height*0.16));
   }
 }
 function _shapeSVG(s){
@@ -19347,7 +19342,13 @@ function _shapeSVG(s){
   return '';
 }
 // Live-update the active edit when its controls change
-['shapeType','shapeColor','shapeWidth','shapeFill'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editShape){ Object.assign(_editShape,_shapeParams()); _renderEditStage(); } }); });
+['shapeColor','shapeWidth','shapeFill'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editShape){ Object.assign(_editShape,_shapeParams()); _renderEditStage(); } }); });
+// (v384) shape-type icon toggle buttons
+document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(b=>{ b.addEventListener('click',()=>{
+  _shapeTypeVal=b.dataset.shape;
+  document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(x=>x.classList.toggle('active', x===b));
+  if(_editShape){ _editShape.type=_shapeTypeVal; _renderEditStage(); }
+}); });
 ['textColor','textFont','textSize'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editText){ Object.assign(_editText,_textParams()); const ta=document.getElementById('_editTextArea'); if(ta) _editText.text=ta.value; _renderEditStage(); setTimeout(()=>{ const t2=document.getElementById('_editTextArea'); if(t2) t2.focus(); },20);} }); });
 // Keyboard: Enter commits a shape, Escape cancels either (capture phase so it beats app shortcuts)
 window.addEventListener('keydown',e=>{
@@ -23567,7 +23568,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v383';
+const APP_VERSION='v384';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
