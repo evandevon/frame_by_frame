@@ -18592,10 +18592,13 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
 // (v386) Named textures, each a preset of coarseness (cell), gap density (holeP), grain
 // strength (aMin/aMax) and overall opacity. Pencil = fine & light; crayon = waxy medium;
 // chalk = dusty & coarse. Add a row here to add a named texture button.
+// (v388) Fine 1-px grain for all textures (no blocky "big pixels"). The difference between
+// pencil/crayon/chalk is now gap density + opacity + how much the Soft edge softens them,
+// NOT pixel/cell size. `soft` is auto-applied to the Soft edge slider when the texture is picked.
 const PEN_TEXTURES = {
-  pencil: {cell:1, holeP:0.34, aMin:120, aMax:210, alpha:0.85},
-  crayon: {cell:2, holeP:0.24, aMin:205, aMax:255, alpha:1.00},
-  chalk:  {cell:3, holeP:0.46, aMin:155, aMax:255, alpha:0.90},
+  pencil: {holeP:0.30, aMin:95,  aMax:190, alpha:0.80, soft:22},
+  crayon: {holeP:0.20, aMin:200, aMax:255, alpha:1.00, soft:18},
+  chalk:  {holeP:0.40, aMin:150, aMax:255, alpha:0.92, soft:40},
 };
 let _penTextureVal='off';
 const _grainTiles={};
@@ -18604,14 +18607,11 @@ function _grainTile(kind){
   const t=PEN_TEXTURES[kind]||PEN_TEXTURES.crayon;
   const d=128, cv=document.createElement('canvas'); cv.width=d; cv.height=d;
   const c=cv.getContext('2d'), img=c.createImageData(d,d), data=img.data;
-  // Binary-ish grain: a pixel is either "on" (a mark) or a true paper hole (alpha 0).
-  // Holes MUST be alpha 0 so repeated/overlapping strokes can't fill them in — that's what
-  // makes the texture persist. Partial alphas would compound to solid over multiple passes.
-  for(let y=0;y<d;y+=t.cell) for(let x=0;x<d;x+=t.cell){
+  // Per-pixel binary grain: each pixel is either a mark or a true paper hole (alpha 0). Fine
+  // (1 px) so it reads as grain, not enlarged pixels; the Soft edge blur then feathers it.
+  for(let i=0;i<data.length;i+=4){
     const a = (Math.random()<t.holeP) ? 0 : (t.aMin+Math.random()*(t.aMax-t.aMin));
-    for(let yy=0; yy<t.cell && y+yy<d; yy++) for(let xx=0; xx<t.cell && x+xx<d; xx++){
-      const i=((y+yy)*d+(x+xx))*4; data[i]=255; data[i+1]=255; data[i+2]=255; data[i+3]=a;
-    }
+    data[i]=255; data[i+1]=255; data[i+2]=255; data[i+3]=a;
   }
   c.putImageData(img,0,0); _grainTiles[kind]=cv; return cv;
 }
@@ -18630,13 +18630,16 @@ function _penTexturePattern(ctx, kind, col){
 }
 function _renderTexturedSegment(ctx, x1,y1,x2,y2, dot, kind, size, col, opacity){
   const pat=_penTexturePattern(ctx, kind, col);
+  const soft=parseInt(document.getElementById('brushSoftness')?.value||0);
+  const blurPx=(soft/100)*size*0.3;   // feathers the hard stroke edge AND softens the grain
   ctx.save();
   ctx.globalCompositeOperation='source-over';
   ctx.globalAlpha=opacity * ((PEN_TEXTURES[kind]&&PEN_TEXTURES[kind].alpha)||1);
   ctx.strokeStyle=pat; ctx.fillStyle=pat; ctx.lineWidth=size; ctx.lineCap='round'; ctx.lineJoin='round';
+  ctx.filter = blurPx>0 ? `blur(${blurPx}px)` : 'none';
   if(dot){ ctx.beginPath(); ctx.arc(x1,y1,size/2,0,Math.PI*2); ctx.fill(); }
   else { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
-  ctx.globalAlpha=1; ctx.restore();
+  ctx.filter='none'; ctx.globalAlpha=1; ctx.restore();
 }
 
 // ══════════════════════════════════════════════════
@@ -19450,10 +19453,13 @@ document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(b=>{ b.addEv
   document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(x=>x.classList.toggle('active', x===b));
   if(_editShape){ _editShape.type=_shapeTypeVal; _renderEditStage(); }
 }); });
-// (v386) pen texture toggle buttons (named, each a coarseness preset)
+// (v386/v388) pen texture toggle buttons — each also auto-sets the Soft edge slider to suit.
 document.querySelectorAll('#penTexBtns .tex-btn').forEach(b=>{ b.addEventListener('click',()=>{
   _penTextureVal=b.dataset.tex;
   document.querySelectorAll('#penTexBtns .tex-btn').forEach(x=>x.classList.toggle('active', x===b));
+  const sl=document.getElementById('brushSoftness'), lab=document.getElementById('brushSoftnessVal');
+  const soft = _penTextureVal==='off' ? 0 : ((PEN_TEXTURES[_penTextureVal]&&PEN_TEXTURES[_penTextureVal].soft)||0);
+  if(sl){ sl.value=soft; if(lab) lab.textContent=soft+'%'; }
 }); });
 ['textColor','textFont','textSize'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editText){ Object.assign(_editText,_textParams()); const ta=document.getElementById('_editTextArea'); if(ta) _editText.text=ta.value; _renderEditStage(); setTimeout(()=>{ const t2=document.getElementById('_editTextArea'); if(t2) t2.focus(); },20);} }); });
 // slider value labels for the new tools
@@ -23670,7 +23676,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v387';
+const APP_VERSION='v388';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
