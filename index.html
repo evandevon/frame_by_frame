@@ -1638,6 +1638,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             <input type="range" id="brushSoftness" min="0" max="100" value="0" style="flex:1;accent-color:var(--accent);">
             <span id="brushSoftnessVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">0%</span>
           </div>
+          <div class="draw-panel-row">
+            <label title="Gives the stroke a real grainy texture, like crayon or chalk on paper">Texture</label>
+            <select id="penTexture" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
+              <option value="off" selected>Smooth</option>
+              <option value="crayon">Crayon — waxy grain</option>
+              <option value="chalk">Chalk — dusty</option>
+            </select>
+          </div>
           <div class="draw-panel-row" style="margin-top:2px;">
             <label title="The stroke thins out the further you draw in one continuous line — like a marker slowly running out of ink. All the way up (∞) keeps the width constant, like a normal pen; slide down for a shorter, more dramatic taper.">📉 Taper</label>
             <input type="range" id="taperDistance" min="0" max="100" value="100" style="flex:1;accent-color:var(--accent);">
@@ -1677,46 +1685,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
               <span id="fillToleranceVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">24</span>
             </div>
             <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Tap inside an outline to flood-fill it on the ink layer.</div>
-          </div>
-        </div>
-
-        <div class="section-subhead" style="margin-top:6px;">Shapes</div>
-        <div class="tool-group">
-          <button id="btnDrawShape">⬠ Shapes &amp; Arrows</button>
-          <div id="shapeControls" style="display:none;flex-direction:column;gap:4px;">
-            <div class="draw-panel-row"><label>Type</label>
-              <div id="shapeTypeBtns" style="display:flex;gap:4px;flex:1;">
-                <button type="button" class="shape-type-btn" data-shape="line" title="Line"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="14" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-                <button type="button" class="shape-type-btn active" data-shape="arrow" title="Arrow"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="13" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="8,3.5 13.5,3.5 13.5,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button type="button" class="shape-type-btn" data-shape="rect" title="Rectangle"><svg width="17" height="17" viewBox="0 0 17 17"><rect x="3" y="4.5" width="11" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-                <button type="button" class="shape-type-btn" data-shape="ellipse" title="Ellipse"><svg width="17" height="17" viewBox="0 0 17 17"><ellipse cx="8.5" cy="8.5" rx="6" ry="4.6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-              </div></div>
-            <div class="draw-panel-row"><label>Col</label><input type="color" id="shapeColor" value="#ff4747"></div>
-            <div class="draw-panel-row"><label>Width</label>
-              <input type="range" id="shapeWidth" min="1" max="60" value="6" style="flex:1;accent-color:var(--accent);">
-              <span id="shapeWidthVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">6</span></div>
-            <label class="draw-panel-row" style="gap:6px;cursor:pointer;"><input type="checkbox" id="shapeFill" style="accent-color:var(--accent2);"> <span style="font-size:11px;color:var(--text);">Fill rectangle / ellipse</span></label>
-            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Drag on the frame to draw. Nudge the dots, then ✓ to stamp it (or Enter). ✕ / Esc cancels.</div>
-          </div>
-        </div>
-
-        <div class="section-subhead" style="margin-top:6px;">Text</div>
-        <div class="tool-group">
-          <button id="btnDrawText">🅰 Text</button>
-          <div id="textControls" style="display:none;flex-direction:column;gap:4px;">
-            <div class="draw-panel-row"><label>Font</label>
-              <select id="textFont" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
-                <option value="Arial, Helvetica, sans-serif" selected>Sans</option>
-                <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic</option>
-                <option value="Georgia, 'Times New Roman', serif">Serif</option>
-                <option value="'Courier New', monospace">Typewriter</option>
-                <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
-              </select></div>
-            <div class="draw-panel-row"><label>Size</label>
-              <input type="range" id="textSize" min="8" max="240" value="48" style="flex:1;accent-color:var(--accent);">
-              <span id="textSizeVal" style="font-size:10px;color:var(--text);min-width:30px;text-align:right;">48</span></div>
-            <div class="draw-panel-row"><label>Col</label><input type="color" id="textColor" value="#ffffff"></div>
-            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Tap the frame, type your words, drag to move. ✓ stamps it (or Enter); ✕ / Esc cancels.</div>
           </div>
         </div>
 
@@ -1888,6 +1856,48 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             <button id="btnCutoutPoly" title="Click points, double-click to finish and cut">📐 Poly</button>
           </div>
           <button id="btnCutoutCancel" disabled>Cancel</button>
+        </div>
+
+        <!-- (v385) Shapes & Text create editable overlays (move/resize/rotate/delete/copy to
+             other frames, saved with the project), not flattened ink. -->
+        <div class="section-subhead" style="margin-top:6px;">Shapes &amp; Arrows</div>
+        <div class="tool-group">
+          <button id="btnDrawShape">⬠ Draw a shape</button>
+          <div id="shapeControls" style="display:none;flex-direction:column;gap:4px;">
+            <div class="draw-panel-row"><label>Type</label>
+              <div id="shapeTypeBtns" style="display:flex;gap:4px;flex:1;">
+                <button type="button" class="shape-type-btn" data-shape="line" title="Line"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="14" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                <button type="button" class="shape-type-btn active" data-shape="arrow" title="Arrow"><svg width="17" height="17" viewBox="0 0 17 17"><line x1="3" y1="14" x2="13" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="8,3.5 13.5,3.5 13.5,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" class="shape-type-btn" data-shape="rect" title="Rectangle"><svg width="17" height="17" viewBox="0 0 17 17"><rect x="3" y="4.5" width="11" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+                <button type="button" class="shape-type-btn" data-shape="ellipse" title="Ellipse"><svg width="17" height="17" viewBox="0 0 17 17"><ellipse cx="8.5" cy="8.5" rx="6" ry="4.6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+              </div></div>
+            <div class="draw-panel-row"><label>Col</label><input type="color" id="shapeColor" value="#ff4747"></div>
+            <div class="draw-panel-row"><label>Width</label>
+              <input type="range" id="shapeWidth" min="1" max="60" value="6" style="flex:1;accent-color:var(--accent);">
+              <span id="shapeWidthVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">6</span></div>
+            <label class="draw-panel-row" style="gap:6px;cursor:pointer;"><input type="checkbox" id="shapeFill" style="accent-color:var(--accent2);"> <span style="font-size:11px;color:var(--text);">Fill rectangle / ellipse</span></label>
+            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Drag on the frame to draw it. It becomes an overlay you can move, resize, rotate, delete and copy to other frames.</div>
+          </div>
+        </div>
+
+        <div class="section-subhead" style="margin-top:6px;">Text</div>
+        <div class="tool-group">
+          <button id="btnDrawText">🅰 Add text</button>
+          <div id="textControls" style="display:none;flex-direction:column;gap:4px;">
+            <div class="draw-panel-row"><label>Font</label>
+              <select id="textFont" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
+                <option value="Arial, Helvetica, sans-serif" selected>Sans</option>
+                <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic</option>
+                <option value="Georgia, 'Times New Roman', serif">Serif</option>
+                <option value="'Courier New', monospace">Typewriter</option>
+                <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
+              </select></div>
+            <div class="draw-panel-row"><label>Size</label>
+              <input type="range" id="textSize" min="8" max="240" value="48" style="flex:1;accent-color:var(--accent);">
+              <span id="textSizeVal" style="font-size:10px;color:var(--text);min-width:30px;text-align:right;">48</span></div>
+            <div class="draw-panel-row"><label>Col</label><input type="color" id="textColor" value="#ffffff"></div>
+            <div style="font-size:10px;color:var(--muted2);line-height:1.3;">Tap the frame, type your words, then ✓ (or Ctrl+Enter). It becomes an overlay you can move, resize, rotate and copy to other frames. ✕ / Esc cancels.</div>
+          </div>
         </div>
 
         <div class="section-subhead" style="margin-top:6px;">Overlay settings</div>
@@ -17400,8 +17410,7 @@ function setDrawTool(tool){
   document.body.classList.toggle('shapeTool', tool==='shape');
   document.body.classList.toggle('textTool',  tool==='text');
   // Leaving Shapes/Text commits any in-progress edit (so it's never silently lost), then hides the overlay.
-  if(typeof _shapeCommit==='function' && tool!=='shape') _shapeCommit();
-  if(typeof _textCommit==='function'  && tool!=='text')  _textCommit();
+  if(typeof _textCommit==='function'  && tool!=='text')  _textCommit(true);  // (v385) flush pending text, no auto-exit
   if(tool!=='shape' && tool!=='text'){ const es=document.getElementById('drawEditStage'); if(es){ es.style.display='none'; es.innerHTML=''; } }
   // (v308) Time-Clone pen — the three source-selector buttons (Prev/Sample/Next) keep
   // their own highlighted state independent of drawTool now (see _updateFrameCloneSelectorUI),
@@ -18560,6 +18569,10 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
   const col=isErase ? 'rgba(0,0,0,1)'
           : (_traceOn && _traceCurrentColour) ? _traceCurrentColour
           : document.getElementById('brushColor').value;
+  // (v385) Textured pen (crayon / chalk): stamp a grainy brush tip along the segment instead
+  // of a solid line, for a real paper-grain look rather than just reduced opacity.
+  const _tex = (!isErase && drawTool==='pen') ? (document.getElementById('penTexture')?.value||'off') : 'off';
+  if(_tex!=='off'){ _renderTexturedSegment(drawCtx, x1,y1,x2,y2, dot, _tex, size, col, opacity); return; }
   const softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
   const blurPx = (softness/100) * size * 0.3; // scales with brush size so the same % feels consistent at any size
   for(const ctx of targets){
@@ -18574,6 +18587,49 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
     ctx.globalAlpha=1;
     ctx.globalCompositeOperation='source-over';
   }
+}
+// ---- (v385) Real brush texture: grain tiles → textured stamps → dabbed along the stroke ----
+const _grainTiles={};
+function _grainTile(kind){
+  if(_grainTiles[kind]) return _grainTiles[kind];
+  const d=128, cv=document.createElement('canvas'); cv.width=d; cv.height=d;
+  const c=cv.getContext('2d'), img=c.createImageData(d,d), data=img.data;
+  // Binary-ish grain: a pixel is either "on" (waxy/dusty mark) or a true paper hole (alpha 0).
+  // Holes MUST be alpha 0 so repeated/overlapping strokes can't fill them in — that's what
+  // makes the texture persist. Partial alphas would compound to solid over multiple passes.
+  const holeP = (kind==='chalk') ? 0.46 : 0.24;   // chalk is dustier (more gaps) than waxy crayon
+  const cell  = (kind==='chalk') ? 2 : 1;          // chalk flecks a touch coarser
+  for(let y=0;y<d;y+=cell) for(let x=0;x<d;x+=cell){
+    const hole = Math.random()<holeP;
+    const a = hole ? 0 : (kind==='chalk' ? (155+Math.random()*100) : (205+Math.random()*50));
+    for(let yy=0; yy<cell && y+yy<d; yy++) for(let xx=0; xx<cell && x+xx<d; xx++){
+      const i=((y+yy)*d+(x+xx))*4; data[i]=255; data[i+1]=255; data[i+2]=255; data[i+3]=a;
+    }
+  }
+  c.putImageData(img,0,0); _grainTiles[kind]=cv; return cv;
+}
+// A colour-tinted grain PATTERN, anchored to canvas/paper space. Because the pattern repeats
+// at fixed canvas coordinates, overlapping strokes miss the SAME gaps — so the grain persists
+// instead of filling in to a solid line (which is what killed the first attempt).
+let _penPatternCache=null;   // {key, ctx, pattern}
+function _penTexturePattern(ctx, kind, col){
+  const key=kind+'|'+col;
+  if(_penPatternCache && _penPatternCache.key===key && _penPatternCache.ctx===ctx) return _penPatternCache.pattern;
+  const grain=_grainTile(kind), d=128, cv=document.createElement('canvas'); cv.width=d; cv.height=d; const c=cv.getContext('2d');
+  c.fillStyle=col; c.fillRect(0,0,d,d);
+  c.globalCompositeOperation='destination-in'; c.drawImage(grain,0,0); c.globalCompositeOperation='source-over';  // colour where grain, gaps where paper shows
+  const pattern=ctx.createPattern(cv,'repeat');
+  _penPatternCache={key,ctx,pattern}; return pattern;
+}
+function _renderTexturedSegment(ctx, x1,y1,x2,y2, dot, kind, size, col, opacity){
+  const pat=_penTexturePattern(ctx, kind, col);
+  ctx.save();
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=opacity * (kind==='chalk'?0.9:1);
+  ctx.strokeStyle=pat; ctx.fillStyle=pat; ctx.lineWidth=size; ctx.lineCap='round'; ctx.lineJoin='round';
+  if(dot){ ctx.beginPath(); ctx.arc(x1,y1,size/2,0,Math.PI*2); ctx.fill(); }
+  else { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+  ctx.globalAlpha=1; ctx.restore();
 }
 
 // ══════════════════════════════════════════════════
@@ -19198,12 +19254,17 @@ function _shapeParams(){ return {
   width:parseInt(document.getElementById('shapeWidth').value)||6,
   fill:document.getElementById('shapeFill').checked }; }
 function _shapeBeginDrag(x,y){
-  _shapeCommit();                       // finish any previous editable shape first
   _editShape={...(_shapeParams()), x1:x,y1:y,x2:x,y2:y};
   _shapeDragging=true; _renderEditStage();
 }
 function _shapeUpdateDrag(x,y){ if(_editShape){ _editShape.x2=x; _editShape.y2=y; _renderEditStage(); } }
-function _shapeEndDrag(){ if(_editShape){ Object.assign(_editShape,_shapeParams()); _renderEditStage(); } }
+// (v385) On release the shape becomes an editable OVERLAY (move/resize/rotate/delete/copy), not ink.
+function _shapeEndDrag(){
+  const s=_editShape; _editShape=null;
+  if(!s || (Math.abs(s.x2-s.x1)<=2 && Math.abs(s.y2-s.y1)<=2)){ _clearEditStage(); return; }  // ignore a tap
+  Object.assign(s,_shapeParams());
+  _shapeToOverlay(s);
+}
 function _arrowHeadPts(s){
   const a=Math.atan2(s.y2-s.y1,s.x2-s.x1), hl=Math.max(12,s.width*3.2), spread=0.5;
   return [ [s.x2-hl*Math.cos(a-spread), s.y2-hl*Math.sin(a-spread)], [s.x2-hl*Math.cos(a+spread), s.y2-hl*Math.sin(a+spread)] ];
@@ -19221,12 +19282,31 @@ function _drawShapeToCtx(ctx,s){
   }
   ctx.restore();
 }
-function _shapeCommit(){ if(!_editShape) return; const s=_editShape; _editShape=null;
-  // ignore a zero-size accidental tap
-  if(Math.abs(s.x2-s.x1)>2 || Math.abs(s.y2-s.y1)>2){ recordUndo('draw'); _drawShapeToCtx(drawCtx,s); scheduleThumbUpdate(); }
-  _clearEditStage();
+// Render a shape into a tightly-cropped canvas and add it as an overlay at the drawn position.
+function _shapeToOverlay(s){
+  const pts=[[s.x1,s.y1],[s.x2,s.y2]];
+  if(s.type==='arrow') _arrowHeadPts(s).forEach(p=>pts.push(p));
+  let minx,maxx,miny,maxy;
+  if(s.type==='rect'||s.type==='ellipse'){ minx=Math.min(s.x1,s.x2);maxx=Math.max(s.x1,s.x2);miny=Math.min(s.y1,s.y2);maxy=Math.max(s.y1,s.y2); }
+  else { minx=Math.min(...pts.map(p=>p[0]));maxx=Math.max(...pts.map(p=>p[0]));miny=Math.min(...pts.map(p=>p[1]));maxy=Math.max(...pts.map(p=>p[1])); }
+  const pad=Math.ceil(s.width/2)+6;
+  const bx=minx-pad, by=miny-pad, bw=Math.max(1,(maxx-minx)+pad*2), bh=Math.max(1,(maxy-miny)+pad*2);
+  const cv=document.createElement('canvas'); cv.width=Math.round(bw); cv.height=Math.round(bh);
+  _drawShapeToCtx(cv.getContext('2d'), {...s, x1:s.x1-bx, y1:s.y1-by, x2:s.x2-bx, y2:s.y2-by});
+  _commitOverlayImage(cv, bx, by, bw, bh, 'shape');
 }
-function _shapeCancel(){ _editShape=null; _clearEditStage(); }
+// Shared: register a canvas as an overlay asset at (bx,by,bw,bh) canvas-px, then hand off to
+// the normal overlay editing (so it's instantly moveable/resizable/rotatable and saved).
+function _commitOverlayImage(cv, bx, by, bw, bh, kind, noExit){
+  const assetId=registerAsset(cv.toDataURL('image/png'));
+  recordUndo('overlays');
+  addOverlayFromData({ src:assetId,
+    x: bx/drawCanvas.width*100, y: by/drawCanvas.height*100,
+    w: bw/drawCanvas.width*100, h: bh/drawCanvas.height*100, rot:0 });
+  if(typeof logSessionEvent==='function') logSessionEvent('overlay','Added 1 '+kind+' overlay','Added {n} '+kind+' overlays');
+  _clearEditStage();
+  if(!noExit) setDrawTool('none');   // turn the tool off so the new overlay is immediately editable
+}
 
 /* ---- Text: editable box until committed ---- */
 let _editText=null;   // {x,y,text,size,color,font, el, box}
@@ -19238,7 +19318,8 @@ function _textPlaceAt(x,y){
   _textCommit();
   _editText={x,y,text:'', ...(_textParams())};
   _renderEditStage();
-  setTimeout(()=>{ const ta=document.getElementById('_editTextArea'); if(ta){ ta.focus(); } },30);
+  // Focus synchronously, still inside the tap gesture, so iPad/iOS pops the keyboard.
+  const ta=document.getElementById('_editTextArea'); if(ta){ ta.focus(); }
 }
 function _wrapCanvasLines(ctx,text,maxW){
   const out=[];
@@ -19253,21 +19334,24 @@ function _wrapCanvasLines(ctx,text,maxW){
   }
   return out;
 }
-function _textCommit(){ if(!_editText) return; const t=_editText;
+// noExit=true when called from setDrawTool (switching tools) so we don't recurse into setDrawTool.
+function _textCommit(noExit){ if(!_editText) return; const t=_editText;
   const ta=document.getElementById('_editTextArea'); if(ta) t.text=ta.value;
   _editText=null;
-  if(t.text && t.text.trim()){
-    recordUndo('draw');
-    drawCtx.save();
-    drawCtx.fillStyle=t.color; drawCtx.textBaseline='top'; drawCtx.font=`${t.size}px ${t.font}`;
-    const maxW=drawCanvas.width - t.x - 4;
-    const lines=_wrapCanvasLines(drawCtx,t.text,maxW);
-    const lh=t.size*1.25;
-    lines.forEach((ln,i)=>drawCtx.fillText(ln, t.x, t.y+i*lh));
-    drawCtx.restore();
-    scheduleThumbUpdate();
-  }
-  _clearEditStage();
+  if(t.text && t.text.trim()){ _textToOverlay(t, noExit); }
+  else { _clearEditStage(); }
+}
+// Render the typed text into a cropped canvas and add it as an overlay at the text position.
+function _textToOverlay(t, noExit){
+  const pad=Math.ceil(t.size*0.35)+6;
+  const meas=document.createElement('canvas').getContext('2d'); meas.font=`${t.size}px ${t.font}`;
+  const lines=String(t.text).split('\n'); const lh=t.size*1.28;
+  let maxw=1; lines.forEach(l=>maxw=Math.max(maxw, meas.measureText(l).width));
+  const bw=Math.ceil(maxw)+pad*2, bh=Math.ceil(lines.length*lh)+pad*2;
+  const cv=document.createElement('canvas'); cv.width=bw; cv.height=bh; const cx=cv.getContext('2d');
+  cx.fillStyle=t.color; cx.textBaseline='top'; cx.font=`${t.size}px ${t.font}`;
+  lines.forEach((ln,i)=>cx.fillText(ln, pad, pad+i*lh));
+  _commitOverlayImage(cv, t.x-pad, t.y-pad, bw, bh, 'text', noExit);
 }
 function _textCancel(){ _editText=null; _clearEditStage(); }
 
@@ -19277,7 +19361,7 @@ function _pctX(x){ return (x/drawCanvas.width*100)+'%'; }
 function _pctY(y){ return (y/drawCanvas.height*100)+'%'; }
 function _mkToolbar(es, atx, aty, onOK, onCancel, below){
   const bar=document.createElement('div');
-  bar.style.cssText=`position:absolute;left:${_pctX(atx)};top:${_pctY(aty)};display:flex;gap:6px;pointer-events:auto;z-index:4;`;
+  bar.style.cssText=`position:absolute;left:${_pctX(atx)};top:${_pctY(aty)};display:flex;gap:6px;pointer-events:auto;z-index:4;touch-action:none;`;
   // sit just up-and-right of the anchor (the final-dragged corner), or below it if near the top edge
   bar.style.transform = below ? 'translate(14px, 16px)' : 'translate(14px, calc(-100% - 16px))';
   const mk=(txt,bg,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt;
@@ -19291,20 +19375,9 @@ function _renderEditStage(){
   es.innerHTML=''; es.style.display='block';
   const W=drawCanvas.width, H=drawCanvas.height;
   if(_editShape){
-    const s=_editShape;
-    const svg=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;">`+_shapeSVG(s)+`</svg>`;
+    // (v385) Live preview only while dragging; on release it becomes an editable overlay.
+    const svg=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;">`+_shapeSVG(_editShape)+`</svg>`;
     es.insertAdjacentHTML('beforeend', svg);
-    // endpoint / corner handles
-    const addKnob=(px,py,set)=>{ const k=document.createElement('div');
-      k.style.cssText=`position:absolute;left:${_pctX(px)};top:${_pctY(py)};width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;border:2px solid #2aa0ff;cursor:move;pointer-events:auto;z-index:2;box-shadow:0 1px 3px rgba(0,0,0,.5);`;
-      k.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); k.setPointerCapture(e.pointerId);
-        const mv=ev=>{ const [cx,cy]=_clientToCanvas(ev.clientX,ev.clientY); set(Math.max(0,Math.min(W,cx)),Math.max(0,Math.min(H,cy))); _renderEditStage(); };
-        const up=ev=>{ try{k.releasePointerCapture(e.pointerId);}catch(_){ } k.removeEventListener('pointermove',mv); k.removeEventListener('pointerup',up); };
-        k.addEventListener('pointermove',mv); k.addEventListener('pointerup',up); });
-      es.appendChild(k); };
-    addKnob(s.x1,s.y1,(x,y)=>{s.x1=x;s.y1=y;});
-    addKnob(s.x2,s.y2,(x,y)=>{s.x2=x;s.y2=y;});
-    _mkToolbar(es, s.x2, s.y2, _shapeCommit, _shapeCancel, (s.y2 < drawCanvas.height*0.16));  // (v384) anchor to the final-dragged corner
   } else if(_editText){
     const t=_editText;
     const r=drawCanvas.getBoundingClientRect();
@@ -19321,7 +19394,7 @@ function _renderEditStage(){
     // move handle (drag the whole text box)
     const mh=document.createElement('div');
     mh.title='Drag to move'; mh.textContent='✥';
-    mh.style.cssText=`position:absolute;left:${_pctX(t.x)};top:${_pctY(t.y)};transform:translate(-100%,-2px);width:22px;height:22px;display:flex;align-items:center;justify-content:center;background:#2aa0ff;color:#fff;border-radius:4px;cursor:move;pointer-events:auto;z-index:3;font-size:13px;`;
+    mh.style.cssText=`position:absolute;left:${_pctX(t.x)};top:${_pctY(t.y)};transform:translate(-100%,-2px);width:26px;height:26px;display:flex;align-items:center;justify-content:center;background:#2aa0ff;color:#fff;border-radius:4px;cursor:move;pointer-events:auto;z-index:3;font-size:14px;touch-action:none;`;
     mh.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); mh.setPointerCapture(e.pointerId);
       const start=_clientToCanvas(e.clientX,e.clientY), ox=t.x-start[0], oy=t.y-start[1];
       const mv=ev=>{ const [cx,cy]=_clientToCanvas(ev.clientX,ev.clientY); t.x=Math.max(0,Math.min(W-10,cx+ox)); t.y=Math.max(0,Math.min(H-10,cy+oy)); _renderEditStage(); };
@@ -19350,10 +19423,6 @@ document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(b=>{ b.addEv
   if(_editShape){ _editShape.type=_shapeTypeVal; _renderEditStage(); }
 }); });
 ['textColor','textFont','textSize'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editText){ Object.assign(_editText,_textParams()); const ta=document.getElementById('_editTextArea'); if(ta) _editText.text=ta.value; _renderEditStage(); setTimeout(()=>{ const t2=document.getElementById('_editTextArea'); if(t2) t2.focus(); },20);} }); });
-// Keyboard: Enter commits a shape, Escape cancels either (capture phase so it beats app shortcuts)
-window.addEventListener('keydown',e=>{
-  if(drawTool==='shape'&&_editShape){ if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); _shapeCommit(); } else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); _shapeCancel(); } }
-}, true);
 // slider value labels for the new tools
 [['fillTolerance','fillToleranceVal'],['shapeWidth','shapeWidthVal'],['textSize','textSizeVal']].forEach(([sl,v])=>{ const s=document.getElementById(sl),o=document.getElementById(v); if(s&&o) s.addEventListener('input',()=>o.textContent=s.value); });
 let thumbUpdatePending=false;
@@ -23568,7 +23637,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v384';
+const APP_VERSION='v385';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
