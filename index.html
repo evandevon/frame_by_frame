@@ -434,9 +434,10 @@
   body.shapeTool #drawCanvas { cursor: crosshair !important; }
   body.textTool  #drawCanvas { cursor: text !important; }
   /* (v384) Shape-type toggle buttons (replace the dropdown) */
-  .shape-type-btn{ flex:1; min-width:0; padding:5px 0; background:var(--surface2); border:1px solid var(--border); color:var(--muted2); border-radius:5px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
-  .shape-type-btn.active{ background:var(--accent); border-color:var(--accent); color:#000; }
+  .shape-type-btn, .tex-btn{ flex:1; min-width:0; padding:5px 0; background:var(--surface2); border:1px solid var(--border); color:var(--muted2); border-radius:5px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .shape-type-btn.active, .tex-btn.active{ background:var(--accent); border-color:var(--accent); color:#000; }
   .shape-type-btn svg{ display:block; }
+  .tex-btn{ font-size:10.5px; padding:5px 2px; font-weight:600; }
   /* Thumbnail hover reveals empty (unticked) checkbox */
   .thumb:hover .thumb-check { display:flex; opacity:.5; background:transparent; border:1.5px solid rgba(255,255,255,.6); }
   .thumb:hover .thumb-check svg { display:none; } /* hide tick on hover-only */
@@ -1638,13 +1639,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             <input type="range" id="brushSoftness" min="0" max="100" value="0" style="flex:1;accent-color:var(--accent);">
             <span id="brushSoftnessVal" style="font-size:10px;color:var(--text);min-width:26px;text-align:right;">0%</span>
           </div>
-          <div class="draw-panel-row">
-            <label title="Gives the stroke a real grainy texture, like crayon or chalk on paper">Texture</label>
-            <select id="penTexture" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:3px 5px;border-radius:4px;font-size:11px;">
-              <option value="off" selected>Smooth</option>
-              <option value="crayon">Crayon — waxy grain</option>
-              <option value="chalk">Chalk — dusty</option>
-            </select>
+          <div style="font-size:10px;color:var(--muted2);margin:3px 0 1px;" title="Real paper-grain texture — each has its own coarseness">Texture</div>
+          <div id="penTexBtns" style="display:flex;gap:4px;">
+            <button type="button" class="tex-btn active" data-tex="off" title="Smooth — no texture">Smooth</button>
+            <button type="button" class="tex-btn" data-tex="pencil" title="Pencil — fine, light graphite grain">Pencil</button>
+            <button type="button" class="tex-btn" data-tex="crayon" title="Crayon — waxy medium grain">Crayon</button>
+            <button type="button" class="tex-btn" data-tex="chalk" title="Chalk — dusty, coarse grain">Chalk</button>
           </div>
           <div class="draw-panel-row" style="margin-top:2px;">
             <label title="The stroke thins out the further you draw in one continuous line — like a marker slowly running out of ink. All the way up (∞) keeps the width constant, like a normal pen; slide down for a shorter, more dramatic taper.">📉 Taper</label>
@@ -18571,7 +18571,7 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
           : document.getElementById('brushColor').value;
   // (v385) Textured pen (crayon / chalk): stamp a grainy brush tip along the segment instead
   // of a solid line, for a real paper-grain look rather than just reduced opacity.
-  const _tex = (!isErase && drawTool==='pen') ? (document.getElementById('penTexture')?.value||'off') : 'off';
+  const _tex = (!isErase && drawTool==='pen') ? _penTextureVal : 'off';
   if(_tex!=='off'){ _renderTexturedSegment(drawCtx, x1,y1,x2,y2, dot, _tex, size, col, opacity); return; }
   const softness = isErase ? 0 : parseInt(document.getElementById('brushSoftness')?.value||0);
   const blurPx = (softness/100) * size * 0.3; // scales with brush size so the same % feels consistent at any size
@@ -18589,20 +18589,27 @@ function applyStroke(x1,y1,x2,y2,dot,sizeOverride){
   }
 }
 // ---- (v385) Real brush texture: grain tiles → textured stamps → dabbed along the stroke ----
+// (v386) Named textures, each a preset of coarseness (cell), gap density (holeP), grain
+// strength (aMin/aMax) and overall opacity. Pencil = fine & light; crayon = waxy medium;
+// chalk = dusty & coarse. Add a row here to add a named texture button.
+const PEN_TEXTURES = {
+  pencil: {cell:1, holeP:0.34, aMin:120, aMax:210, alpha:0.85},
+  crayon: {cell:2, holeP:0.24, aMin:205, aMax:255, alpha:1.00},
+  chalk:  {cell:3, holeP:0.46, aMin:155, aMax:255, alpha:0.90},
+};
+let _penTextureVal='off';
 const _grainTiles={};
 function _grainTile(kind){
   if(_grainTiles[kind]) return _grainTiles[kind];
+  const t=PEN_TEXTURES[kind]||PEN_TEXTURES.crayon;
   const d=128, cv=document.createElement('canvas'); cv.width=d; cv.height=d;
   const c=cv.getContext('2d'), img=c.createImageData(d,d), data=img.data;
-  // Binary-ish grain: a pixel is either "on" (waxy/dusty mark) or a true paper hole (alpha 0).
+  // Binary-ish grain: a pixel is either "on" (a mark) or a true paper hole (alpha 0).
   // Holes MUST be alpha 0 so repeated/overlapping strokes can't fill them in — that's what
   // makes the texture persist. Partial alphas would compound to solid over multiple passes.
-  const holeP = (kind==='chalk') ? 0.46 : 0.24;   // chalk is dustier (more gaps) than waxy crayon
-  const cell  = (kind==='chalk') ? 2 : 1;          // chalk flecks a touch coarser
-  for(let y=0;y<d;y+=cell) for(let x=0;x<d;x+=cell){
-    const hole = Math.random()<holeP;
-    const a = hole ? 0 : (kind==='chalk' ? (155+Math.random()*100) : (205+Math.random()*50));
-    for(let yy=0; yy<cell && y+yy<d; yy++) for(let xx=0; xx<cell && x+xx<d; xx++){
+  for(let y=0;y<d;y+=t.cell) for(let x=0;x<d;x+=t.cell){
+    const a = (Math.random()<t.holeP) ? 0 : (t.aMin+Math.random()*(t.aMax-t.aMin));
+    for(let yy=0; yy<t.cell && y+yy<d; yy++) for(let xx=0; xx<t.cell && x+xx<d; xx++){
       const i=((y+yy)*d+(x+xx))*4; data[i]=255; data[i+1]=255; data[i+2]=255; data[i+3]=a;
     }
   }
@@ -18625,7 +18632,7 @@ function _renderTexturedSegment(ctx, x1,y1,x2,y2, dot, kind, size, col, opacity)
   const pat=_penTexturePattern(ctx, kind, col);
   ctx.save();
   ctx.globalCompositeOperation='source-over';
-  ctx.globalAlpha=opacity * (kind==='chalk'?0.9:1);
+  ctx.globalAlpha=opacity * ((PEN_TEXTURES[kind]&&PEN_TEXTURES[kind].alpha)||1);
   ctx.strokeStyle=pat; ctx.fillStyle=pat; ctx.lineWidth=size; ctx.lineCap='round'; ctx.lineJoin='round';
   if(dot){ ctx.beginPath(); ctx.arc(x1,y1,size/2,0,Math.PI*2); ctx.fill(); }
   else { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
@@ -19421,6 +19428,11 @@ document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(b=>{ b.addEv
   _shapeTypeVal=b.dataset.shape;
   document.querySelectorAll('#shapeTypeBtns .shape-type-btn').forEach(x=>x.classList.toggle('active', x===b));
   if(_editShape){ _editShape.type=_shapeTypeVal; _renderEditStage(); }
+}); });
+// (v386) pen texture toggle buttons (named, each a coarseness preset)
+document.querySelectorAll('#penTexBtns .tex-btn').forEach(b=>{ b.addEventListener('click',()=>{
+  _penTextureVal=b.dataset.tex;
+  document.querySelectorAll('#penTexBtns .tex-btn').forEach(x=>x.classList.toggle('active', x===b));
 }); });
 ['textColor','textFont','textSize'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>{ if(_editText){ Object.assign(_editText,_textParams()); const ta=document.getElementById('_editTextArea'); if(ta) _editText.text=ta.value; _renderEditStage(); setTimeout(()=>{ const t2=document.getElementById('_editTextArea'); if(t2) t2.focus(); },20);} }); });
 // slider value labels for the new tools
@@ -23637,7 +23649,7 @@ document.getElementById('tabSettings').addEventListener('click', ()=>{
 // in one place, with a Copy button so the details can be pasted into a bug report.
 // APP_VERSION must be bumped with every new stopmotion_NNN.html — a regression test checks it
 // against the file name.
-const APP_VERSION='v385';
+const APP_VERSION='v386';
 (function(){
   const panel=document.querySelector('.tool-panel'); if(!panel) return;
   const sec=document.createElement('div'); sec.className='tool-section collapsed'; sec.id='deviceInfoSection';
